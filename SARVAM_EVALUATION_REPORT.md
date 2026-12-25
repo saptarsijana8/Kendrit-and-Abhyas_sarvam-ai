@@ -9,7 +9,7 @@ day, so **every integration was exercised once against the live API** (see §3).
 | --- | --- | --- |
 | TypeScript | `npx tsc --noEmit` | PASS (0 errors) |
 | ESLint | `npx eslint .` | PASS (0 problems) |
-| Unit tests | `npx vitest run` | PASS — 13 files, 137 tests (existing 96 + new 41) |
+| Unit tests | `npx vitest run` | PASS — 16 files, 158 tests (Phase 1 adds 21: estimate, both flows, audio, budget edge cases) |
 | Live API tests | `npm run test:live` (opt-in, real calls) | PASS — 9 tests, ~6 s |
 | Production build | `npx next build` | PASS — 39 routes, playground pages static |
 | Playground pages without Supabase | `next start` + HTTP GET on each page | PASS — all 9 pages return 200 |
@@ -93,3 +93,21 @@ claimed anywhere.
 - The usage ledger is per server process and in-memory; the spend above is summed from the runs.
 - In the sandbox, Node's `fetch` ignores `HTTPS_PROXY`, so live calls there needed a local proxy
   shim (`--import` preload, not part of the repository). On a normal machine no shim is needed.
+
+
+## 6. Phase 1 update — credit protection and the two demo flows (2026-12-25, later)
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | PASS |
+| `npx eslint .` | PASS |
+| `npx vitest run` | PASS — 16 files, 158 tests (21 new) |
+| `npx next build` | PASS — 41 routes, including `/api/sarvam/estimate`, `/playground/voice-classroom`, `/playground/multilingual` |
+| Pages on the built server | 200 for all 11 playground pages and `/setup` |
+| `POST /api/sarvam/estimate` (live server) | 200, `Token Factory · sarvam-105b · chat · ₹0.0129 · budget ₹20 · left ₹20`; ledger stayed at 0 requests |
+| Browser click test (headless Chromium) | Demo answer shown; real-mode click opened the estimate panel with API/model/operation/input/₹/budget; Cancel closed it; no page errors |
+| Live Sarvam calls in this phase | **None** — the estimate route is pure; the flow tests stub `fetch` |
+
+New tests: `tests/unit/sarvam-estimate.test.ts` (12), `tests/unit/sarvam-flows.test.ts` (5: both
+demo flows with a stubbed upstream + the shared budget guard across all seven paid routes),
+`tests/unit/sarvam-audio.test.ts` (2), and two extra cases in `tests/unit/sarvam-budget.test.ts`.

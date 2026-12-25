@@ -38,26 +38,47 @@ the full `max_tokens` output budget, so it errs high.
 ## Budget configuration
 
 ```bash
-SARVAM_DAILY_BUDGET_INR=400     # the whole usable balance for one day (IST)
+SARVAM_DAILY_BUDGET_INR=20      # daily ceiling (IST); the code default is also 20
 SARVAM_MAX_REQUEST_COST_INR=5   # a single request above this asks for confirmation
 ```
 
+**The initial daily limit is ₹20**, confirmed by the project owner on 2026-12-25. It is the
+default in `src/lib/sarvam/config.ts` (`DEFAULT_DAILY_BUDGET_INR`), so the guard applies even when
+the variable is not set. Change the number only after confirming a new limit.
+
 Shares of the daily budget (ceilings, not targets):
 
-| Category | Share | Of ₹400 |
+| Category | Share | Of ₹20 |
 | --- | --- | --- |
-| Token Factory | 15% | ₹60 |
-| Saaras (speech to text) | 10% | ₹40 |
-| Bulbul (text to speech) | 10% | ₹40 |
-| Document AI | 25% | ₹100 |
-| Translation | 10% | ₹40 |
-| Embeddings | 5% | ₹20 |
-| Prism | 5% | ₹20 |
-| Reserve (never spent automatically) | 20% | ₹80 |
+| Token Factory | 15% | ₹3.00 |
+| Saaras (speech to text) | 10% | ₹2.00 |
+| Bulbul (text to speech) | 10% | ₹2.00 |
+| Document AI | 25% | ₹5.00 |
+| Translation | 10% | ₹2.00 |
+| Embeddings | 5% | ₹1.00 |
+| Prism | 5% | ₹1.00 |
+| Reserve (never spent automatically) | 20% | ₹4.00 |
 
-How the guard behaves (`src/lib/sarvam/playground/budget-guard.ts`):
+### Pre-request estimate (shown before you confirm)
 
-1. `BUDGET_EXCEEDED` (429) — today's total + this estimate is above the daily budget.
+Every lab and demo page asks `POST /api/sarvam/estimate` before a paid call. The route is a pure
+calculation over `src/lib/sarvam/pricing.ts` and the server ledger — it **never calls Sarvam and
+never records usage** (tested: `tests/unit/sarvam-estimate.test.ts` asserts `fetch` is not called
+and the ledger stays at zero). The panel shows:
+
+- API, model, operation
+- input size (characters / pages / seconds / tokens)
+- estimated cost in ₹
+- daily budget, spent today, left, and what would remain after this request
+
+Nothing is sent until the user presses **Confirm and send**; the request then carries
+`confirmed: true`. Demo mode skips the panel because it costs nothing.
+
+How the guard behaves (`src/lib/sarvam/playground/budget-guard.ts`, called from every paid route
+through `guardPaidRequest` in `route-kit.ts`):
+
+1. `BUDGET_EXCEEDED` (429) — today's total + this estimate is above the daily budget, or the
+   budget is already fully spent (even a ₹0 estimate is refused once the budget is spent).
 2. `CATEGORY_BUDGET_EXCEEDED` (429) — this API's share is used up. Unused shares of other APIs are
    not borrowed automatically; raise the budget or wait for the next IST day.
 3. `CONFIRMATION_REQUIRED` (428) — the estimate is above `SARVAM_MAX_REQUEST_COST_INR`. The page

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSupabasePublicEnv } from "@/lib/env";
 
@@ -33,7 +34,14 @@ export default function SetupPage() {
           </li>
         ))}
       </ol>
-      <p className="mt-8 text-sm text-slate">See README.md for the full setup and deployment guide.</p>
+      <p className="mt-8 text-sm text-slate">
+        You can try the Sarvam Playground without a database:{" "}
+        <Link href="/playground" className="font-medium text-teal-ink underline underline-offset-2">
+          open the Playground
+        </Link>
+        .
+      </p>
+      <p className="mt-3 text-sm text-slate">See README.md for the full setup and deployment guide.</p>
     </main>
   );
 }

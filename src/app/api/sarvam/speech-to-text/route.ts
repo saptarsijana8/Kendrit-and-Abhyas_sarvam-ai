@@ -3,8 +3,7 @@ import { isSarvamKeyConfigured } from "@/lib/sarvam/config";
 import { DEMO_NOTICE, demoTranscript } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateSttCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardRateOnly, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardRateOnly, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { STT_ALLOWED_TYPES, STT_MAX_BYTES, transcribeAudio } from "@/lib/sarvam/saaras";
 import type { SttMode } from "@/lib/sarvam/config";
@@ -57,10 +56,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ mode: "demo", ...sample, estimatedCostInr, notice: DEMO_NOTICE });
   }
 
-  const decision = checkBudget({ category: "saaras", estimatedCostInr, confirmed: true });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "saaras", model: "saaras:v4", operation: fields.data.mode }).response;
-  }
+  const blocked = guardPaidRequest({
+    api: "saaras",
+    model: "saaras:v4",
+    operation: fields.data.mode,
+    estimatedCostInr,
+    confirmed: fields.data.confirmed === "true",
+  });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

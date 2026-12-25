@@ -88,12 +88,26 @@ describe("development budget guard", () => {
     expect(second.allowed).toBe(true);
   });
 
-  it("does not enforce a daily ceiling when SARVAM_DAILY_BUDGET_INR is not set", () => {
+  it("falls back to the ₹20 default daily ceiling when SARVAM_DAILY_BUDGET_INR is not set", () => {
     delete process.env.SARVAM_DAILY_BUDGET_INR;
-    recordUsage({ api: "token_factory", model: "sarvam-105b", operation: "chat", ok: true, estimatedCostInr: 5000, latencyMs: 10, status: 200, errorKind: null });
     const snapshot = getBudgetSnapshot();
-    expect(snapshot.dailyBudgetInr).toBeNull();
-    expect(snapshot.remainingTodayInr).toBeNull();
+    expect(snapshot.dailyBudgetInr).toBe(20);
+    expect(snapshot.remainingTodayInr).toBe(20);
     expect(checkBudget({ category: "token_factory", estimatedCostInr: 1, confirmed: true }).allowed).toBe(true);
+  });
+
+  it("blocks even a zero-rupee estimate once the daily budget is fully spent", () => {
+    recordUsage({ api: "token_factory", model: "sarvam-105b", operation: "chat", ok: true, estimatedCostInr: 100, latencyMs: 10, status: 200, errorKind: null });
+    const decision = checkBudget({ category: "embeddings", estimatedCostInr: 0, confirmed: true });
+    expect(decision.allowed).toBe(false);
+    expect(decision.code).toBe("BUDGET_EXCEEDED");
+  });
+
+  it("blocks even a zero-rupee estimate once a category's share is fully spent", () => {
+    // embeddings share of ₹100 is ₹5
+    recordUsage({ api: "embeddings", model: "embeddinggemma-2", operation: "embed", ok: true, estimatedCostInr: 5, latencyMs: 10, status: 200, errorKind: null });
+    const decision = checkBudget({ category: "embeddings", estimatedCostInr: 0, confirmed: true });
+    expect(decision.allowed).toBe(false);
+    expect(decision.code).toBe("CATEGORY_BUDGET_EXCEEDED");
   });
 });

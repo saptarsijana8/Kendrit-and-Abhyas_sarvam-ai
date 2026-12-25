@@ -4,8 +4,7 @@ import { DEMO_NOTICE, demoEmbeddings } from "@/lib/sarvam/demo";
 import { createEmbeddings } from "@/lib/sarvam/embeddings";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateEmbeddingCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { firstSarvamIssue, sarvamEmbeddingsSchema } from "@/lib/validation/sarvam-schemas";
 
@@ -40,10 +39,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const decision = checkBudget({ category: "embeddings", estimatedCostInr, confirmed: true });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "embeddings", model: "embeddinggemma-2", operation: "embed" }).response;
-  }
+  const blocked = guardPaidRequest({ api: "embeddings", model: "embeddinggemma-2", operation: "embed", estimatedCostInr, confirmed: input.confirmed });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

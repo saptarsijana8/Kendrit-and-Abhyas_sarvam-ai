@@ -53,15 +53,21 @@ function positiveNumber(raw: string | undefined): number | null {
 }
 
 export interface BudgetConfig {
-  /** Total development budget in INR for one day. null = not set, no daily ceiling. */
+  /** Total development budget in INR for one day. Defaults to DEFAULT_DAILY_BUDGET_INR (₹20). */
   dailyBudgetInr: number | null;
   /** A single request above this estimate needs `confirmed: true`. null = never ask. */
   maxRequestCostInr: number | null;
 }
 
+/**
+ * Daily ceiling used when SARVAM_DAILY_BUDGET_INR is not set.
+ * The project owner confirmed ₹20 as the initial daily limit on 2026-12-25.
+ */
+export const DEFAULT_DAILY_BUDGET_INR = 20;
+
 export function getBudgetConfig(): BudgetConfig {
   return {
-    dailyBudgetInr: positiveNumber(process.env.SARVAM_DAILY_BUDGET_INR),
+    dailyBudgetInr: positiveNumber(process.env.SARVAM_DAILY_BUDGET_INR) ?? DEFAULT_DAILY_BUDGET_INR,
     // Default guard: ₹5 per request unless overridden.
     maxRequestCostInr: positiveNumber(process.env.SARVAM_MAX_REQUEST_COST_INR) ?? 5,
   };

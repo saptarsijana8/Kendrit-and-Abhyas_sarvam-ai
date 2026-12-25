@@ -3,8 +3,7 @@ import { getDefaultChatModel, isSarvamKeyConfigured } from "@/lib/sarvam/config"
 import { DEMO_NOTICE, demoChat } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateChatCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { createChatCompletion, streamChatCompletion, type ChatMessage, type ResponseFormat } from "@/lib/sarvam/token-factory";
 import { firstSarvamIssue, sarvamChatSchema } from "@/lib/validation/sarvam-schemas";
@@ -61,10 +60,8 @@ export async function POST(request: Request) {
   }
 
   // ── Real mode ─────────────────────────────────────────────────────────────
-  const decision = checkBudget({ category: "token_factory", estimatedCostInr, confirmed: input.confirmed });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "token_factory", model, operation: "chat" }).response;
-  }
+  const blocked = guardPaidRequest({ api: "token_factory", model, operation: "chat", estimatedCostInr, confirmed: input.confirmed });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

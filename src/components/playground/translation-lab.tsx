@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ResultCard, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { postJson, usePlaygroundCall } from "@/components/playground/use-playground-call";
 import { OUTPUT_SCRIPTS, SARVAM_LANGUAGES, TRANSLATION_MODES } from "@/lib/sarvam/catalogue";
@@ -38,8 +40,13 @@ export function TranslationLab() {
   const [numeralsFormat, setNumeralsFormat] = useState("international");
   const [speakerGender, setSpeakerGender] = useState("Female");
   const { loading, result, run } = usePlaygroundCall<TranslateResponse>();
+  const est = useEstimate();
 
   const maxChars = action === "translate" ? (model === "mayura:v1" ? 1000 : 2000) : 1000;
+
+  function askEstimate() {
+    void est.request({ operation: "translate", action, input, model });
+  }
 
   async function send(confirmed = false) {
     await run(
@@ -169,12 +176,43 @@ export function TranslationLab() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void send()} disabled={loading || input.trim().length === 0}>
-            {loading ? "Working…" : action === "lid" ? "Identify language" : action === "transliterate" ? "Transliterate" : "Translate"}
+          <Button
+            onClick={() => (demo ? void send() : askEstimate())}
+            disabled={loading || est.loading || input.trim().length === 0}
+          >
+            {loading
+              ? "Working…"
+              : est.loading
+                ? "Estimating…"
+                : action === "lid"
+                  ? "Identify language"
+                  : action === "transliterate"
+                    ? "Transliterate"
+                    : "Translate"}
           </Button>
-          <Button variant="ghost" onClick={() => setInput("")} disabled={loading}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              setInput("");
+            }}
+            disabled={loading}
+          >
             Clear
           </Button>
+        </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={loading}
+            onConfirm={() => {
+              est.clear();
+              void send(true);
+            }}
+            onCancel={est.clear}
+          />
         </div>
       </Card>
 

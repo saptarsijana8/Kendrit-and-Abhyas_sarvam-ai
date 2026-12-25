@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ModeBadge, RawResponse, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { friendlyError } from "@/components/playground/use-playground-call";
 import { blocksToMarkdown } from "@/lib/sarvam/rag";
@@ -83,6 +85,16 @@ export function DocumentAiLab() {
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const est = useEstimate();
+
+  function askEstimate() {
+    void est.request({
+      operation: "document_ai",
+      docOperation: operation,
+      pages,
+      extractMode: extractMode === "advanced" ? "advanced" : "basic",
+    });
+  }
 
   async function chooseFile(next: File | null) {
     setFile(next);
@@ -312,12 +324,35 @@ export function DocumentAiLab() {
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void submit()} disabled={busy || !file}>
-            {busy ? (phase ?? "Working…") : "Submit job"}
+          <Button
+            onClick={() => (demo ? void submit() : askEstimate())}
+            disabled={busy || est.loading || !file}
+          >
+            {busy ? (phase ?? "Working…") : est.loading ? "Estimating…" : "Submit job"}
           </Button>
-          <Button variant="ghost" onClick={reset} disabled={busy}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              reset();
+            }}
+            disabled={busy}
+          >
             Clear
           </Button>
+        </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={busy}
+            onConfirm={() => {
+              est.clear();
+              void submit(true);
+            }}
+            onCancel={est.clear}
+          />
         </div>
       </Card>
 

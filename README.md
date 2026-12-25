@@ -310,6 +310,9 @@ For the playground specifically:
   (₹25 estimate) and proceeds once confirmed
 - Unit tests for the new adapters, pricing, budget guard, chunking/retrieval and
   schemas: 41 tests (stubbed `fetch`) — total 137 with the existing suite
+- Phase 1 (credit protection + demos): pre-request estimate route, `/playground/voice-classroom`,
+  `/playground/multilingual`, ₹20 default daily budget; 158 unit tests pass (21 new: estimate,
+  both flows with mocked Sarvam, audio duration, budget edge cases)
 - `npm run test:live` — 9 live API tests passed (Token Factory chat / streaming / JSON schema,
   Mayura, language ID, EmbeddingGemma 2, Prism, Bulbul → Saaras round trip, Document AI Parse);
   about ₹2.5 of estimated spend for the whole verification
@@ -398,14 +401,16 @@ integration on 2026-12-25 (`npm run test:live`); results and latencies are in
 
 | Demo | Steps | APIs |
 |---|---|---|
-| Voice classroom | Speak → transcript (editable) → Send to AI Tutor → answer → Listen | Saaras v4 → Token Factory → Bulbul v4 Flash |
+| Voice classroom (`/playground/voice-classroom`) | Speak or upload → transcript (editable) → answer → Listen, each step with status, latency and cost | Saaras v4 → Token Factory → Bulbul v4 Flash |
 | AI Study Scanner | Upload PDF → Parse → revision pack + quiz + flashcards → index → search → grounded answer → translate → audio | Document AI → Token Factory → EmbeddingGemma 2 → Mayura → Bulbul |
-| Multilingual learning | Ask in Hindi → tutor answer → translate to Bengali → Bengali audio → compare side by side | Token Factory → Mayura → Bulbul |
+| Multilingual learning (`/playground/multilingual`) | Ask in Hindi → answer → translate to Bengali → listen to both versions side by side | Token Factory → Mayura → Bulbul |
 
 ### Cost controls
 
-- Every request shows its estimate in ₹; `SARVAM_DAILY_BUDGET_INR` sets the daily ceiling and
-  the shares (15 / 10 / 10 / 25 / 10 / 5 / 5 %, 20 % reserve).
+- Before a paid call the page shows a cost estimate (API, model, operation, input size, ₹,
+  remaining daily budget) from `POST /api/sarvam/estimate`; nothing is sent until you confirm.
+- The daily ceiling is ₹20 by default (`SARVAM_DAILY_BUDGET_INR`), with shares of
+  15 / 10 / 10 / 25 / 10 / 5 / 5 % and a 20 % reserve.
 - Above `SARVAM_MAX_REQUEST_COST_INR` (default ₹5) the page asks to confirm (`428`).
 - No automatic retries; 402 and 429 are shown, not retried. Limits are enforced before the
   call. Details: `SARVAM_CREDIT_USAGE.md`.

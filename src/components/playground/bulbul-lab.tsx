@@ -5,10 +5,13 @@ import { AudioPlayer } from "@/components/audio/audio-player";
 import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ResultCard } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { postJson, usePlaygroundCall } from "@/components/playground/use-playground-call";
 import { BULBUL_VOICES, SARVAM_LANGUAGES } from "@/lib/sarvam/catalogue";
+import { wavDurationSeconds } from "@/lib/sarvam/audio";
 
 interface TtsResponse {
   mode: "real" | "demo";
@@ -33,6 +36,11 @@ export function BulbulLab() {
   const [pace, setPace] = useState("1.0");
   const [codec, setCodec] = useState("wav");
   const { loading, result, run } = usePlaygroundCall<TtsResponse>();
+  const est = useEstimate();
+
+  function askEstimate() {
+    void est.request({ operation: "tts", characters: Math.max(1, Math.min(2500, text.length)) });
+  }
 
   async function speak(confirmed = false) {
     await run(
@@ -121,12 +129,35 @@ export function BulbulLab() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void speak()} disabled={loading || text.trim().length === 0}>
-            {loading ? "Generating…" : "Generate speech"}
+          <Button
+            onClick={() => (demo ? void speak() : askEstimate())}
+            disabled={loading || est.loading || text.trim().length === 0}
+          >
+            {loading ? "Generating…" : est.loading ? "Estimating…" : "Generate speech"}
           </Button>
-          <Button variant="ghost" onClick={() => setText("")} disabled={loading}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              setText("");
+            }}
+            disabled={loading}
+          >
             Clear
           </Button>
+        </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={loading}
+            onConfirm={() => {
+              est.clear();
+              void speak(true);
+            }}
+            onCancel={est.clear}
+          />
         </div>
       </Card>
 
@@ -141,7 +172,13 @@ export function BulbulLab() {
                     base64={result.data.audioBase64}
                     mimeType={result.data.mimeType}
                     filename={`speech.${result.data.codec}`}
-                    label={`${result.data.characters} characters · ${result.data.codec.toUpperCase()}`}
+                    label={[
+                      `${result.data.characters} characters`,
+                      result.data.codec.toUpperCase(),
+                      wavDurationSeconds(result.data.audioBase64) !== null
+                        ? `${wavDurationSeconds(result.data.audioBase64)} s audio`
+                        : "duration not returned for this format",
+                    ].join(" · ")}
                   />
                   {result.data.notice ? <p className="text-xs text-[#8a5a3c]">{result.data.notice}</p> : null}
                 </div>

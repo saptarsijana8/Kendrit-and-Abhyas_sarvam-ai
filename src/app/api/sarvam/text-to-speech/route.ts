@@ -4,8 +4,7 @@ import { synthesizeSpeech } from "@/lib/sarvam/bulbul";
 import { DEMO_NOTICE, demoSynthesis } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateTtsCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardRateOnly, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardRateOnly, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { firstSarvamIssue, sarvamTtsSchema } from "@/lib/validation/sarvam-schemas";
 
@@ -34,10 +33,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ mode: "demo", ...demoSynthesis(input.text, input.languageCode), estimatedCostInr, notice: DEMO_NOTICE });
   }
 
-  const decision = checkBudget({ category: "bulbul", estimatedCostInr, confirmed: input.confirmed });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "bulbul", model: "bulbul:v4-flash", operation: "synthesize" }).response;
-  }
+  const blocked = guardPaidRequest({ api: "bulbul", model: "bulbul:v4-flash", operation: "synthesize", estimatedCostInr, confirmed: input.confirmed });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

@@ -77,8 +77,9 @@ export function checkBudget(input: BudgetCheckInput): BudgetDecision {
   const snapshot = getBudgetSnapshot();
   const estimate = Math.max(0, input.estimatedCostInr);
 
-  // 1. Daily ceiling.
-  if (snapshot.dailyBudgetInr !== null && snapshot.spentTodayInr + estimate > snapshot.dailyBudgetInr) {
+  // 1. Daily ceiling. Once the budget is fully spent, nothing else is allowed —
+  //    even a request whose estimate rounds to ₹0 still costs a fraction of a rupee.
+  if (snapshot.dailyBudgetInr !== null && (snapshot.spentTodayInr >= snapshot.dailyBudgetInr || snapshot.spentTodayInr + estimate > snapshot.dailyBudgetInr)) {
     return {
       allowed: false,
       code: "BUDGET_EXCEEDED",
@@ -90,7 +91,8 @@ export function checkBudget(input: BudgetCheckInput): BudgetDecision {
 
   // 2. Per-category ceiling (a share of the daily budget).
   const ceiling = snapshot.ceilingByCategory[input.category];
-  if (ceiling !== null && (snapshot.spentByCategory[input.category] ?? 0) + estimate > ceiling) {
+  const categorySpent = snapshot.spentByCategory[input.category] ?? 0;
+  if (ceiling !== null && (categorySpent >= ceiling || categorySpent + estimate > ceiling)) {
     return {
       allowed: false,
       code: "CATEGORY_BUDGET_EXCEEDED",

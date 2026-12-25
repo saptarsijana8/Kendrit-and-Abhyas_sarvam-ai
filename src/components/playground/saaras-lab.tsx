@@ -7,7 +7,9 @@ import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Label, Select, Textarea } from "@/components/ui/field";
 import { useRecorder, MAX_RECORDING_SECONDS } from "@/components/audio/use-recorder";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ResultCard, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { usePlaygroundCall } from "@/components/playground/use-playground-call";
 import { SARVAM_LANGUAGES, STT_MODES } from "@/lib/sarvam/catalogue";
@@ -43,12 +45,17 @@ export function SaarasLab() {
   const [upload, setUpload] = useState<File | null>(null);
   const [transcript, setTranscript] = useState("");
   const { loading, result, run } = usePlaygroundCall<SttResponse>();
+  const est = useEstimate();
 
   const audioBlob = upload ?? recorder.recording?.blob ?? null;
   const audioName = upload ? upload.name : (recorder.recording?.filename ?? "recording.webm");
   const durationSeconds = upload ? 0 : (recorder.recording?.durationSeconds ?? 0);
 
-  async function transcribe() {
+  function askEstimate() {
+    void est.request({ operation: "stt", durationSeconds: Math.min(30, durationSeconds) });
+  }
+
+  async function transcribe(confirmed = false) {
     if (!audioBlob) return;
     const form = new FormData();
     form.append("file", audioBlob, audioName);
@@ -56,6 +63,7 @@ export function SaarasLab() {
     form.append("mode", mode);
     form.append("durationSeconds", String(Math.min(30, durationSeconds)));
     form.append("demo", String(demo));
+    form.append("confirmed", String(confirmed));
 
     const response = await run("/api/sarvam/speech-to-text", { method: "POST", body: form });
     if (response.ok && response.data?.transcript) setTranscript(response.data.transcript);
@@ -160,12 +168,36 @@ export function SaarasLab() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void transcribe()} disabled={loading || !audioBlob}>
-            {loading ? "Transcribing…" : "Transcribe"}
+          <Button
+            onClick={() => (demo ? void transcribe() : askEstimate())}
+            disabled={loading || est.loading || !audioBlob}
+          >
+            {loading ? "Transcribing…" : est.loading ? "Estimating…" : "Transcribe"}
           </Button>
-          <Button variant="ghost" onClick={() => { setTranscript(""); recorder.clear(); setUpload(null); }}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              setTranscript("");
+              recorder.clear();
+              setUpload(null);
+            }}
+          >
             Clear
           </Button>
+        </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={loading}
+            onConfirm={() => {
+              est.clear();
+              void transcribe(true);
+            }}
+            onCancel={est.clear}
+          />
         </div>
       </Card>
 

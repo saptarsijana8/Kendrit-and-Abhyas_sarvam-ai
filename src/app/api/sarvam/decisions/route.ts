@@ -3,8 +3,7 @@ import { isSarvamKeyConfigured } from "@/lib/sarvam/config";
 import { DEMO_NOTICE, demoDecision } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimatePrismCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { createDecision, type PrismQuestion } from "@/lib/sarvam/prism";
 import { firstSarvamIssue, sarvamDecisionsSchema } from "@/lib/validation/sarvam-schemas";
@@ -38,10 +37,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const decision = checkBudget({ category: "prism", estimatedCostInr, confirmed: true });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "prism", model: "sarvam-prism", operation: "decide" }).response;
-  }
+  const blocked = guardPaidRequest({ api: "prism", model: "sarvam-prism", operation: "decide", estimatedCostInr, confirmed: input.confirmed });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

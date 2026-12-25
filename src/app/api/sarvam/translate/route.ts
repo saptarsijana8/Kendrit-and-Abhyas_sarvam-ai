@@ -3,8 +3,7 @@ import { isSarvamKeyConfigured } from "@/lib/sarvam/config";
 import { DEMO_NOTICE, demoLanguageId, demoTranslation, demoTransliteration } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateTranslationCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { identifyLanguage, transliterateText, translateText } from "@/lib/sarvam/translation";
 import { firstSarvamIssue, sarvamTranslateSchema } from "@/lib/validation/sarvam-schemas";
@@ -41,10 +40,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ mode: "demo", action: input.action, ...sample, estimatedCostInr, notice: DEMO_NOTICE });
   }
 
-  const decision = checkBudget({ category: "translation", estimatedCostInr, confirmed: input.confirmed });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "translation", model: input.model, operation }).response;
-  }
+  const blocked = guardPaidRequest({ api: "translation", model: input.model, operation, estimatedCostInr, confirmed: input.confirmed });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

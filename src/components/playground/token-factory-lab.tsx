@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input, Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ResultCard, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { friendlyError, postJson, readSse, usePlaygroundCall } from "@/components/playground/use-playground-call";
 import { PLAYGROUND_CHAT_MODELS } from "@/lib/sarvam/catalogue";
@@ -54,6 +56,7 @@ export function TokenFactoryLab() {
   const [streamMeta, setStreamMeta] = useState<Record<string, unknown> | null>(null);
   const [streamError, setStreamError] = useState<{ code: string; message: string } | null>(null);
   const { loading, result, run, reset } = usePlaygroundCall<ChatResponse>();
+  const est = useEstimate();
 
   // "Send to AI Tutor" from the Saaras page hands the transcript over here.
   useEffect(() => {
@@ -69,6 +72,16 @@ export function TokenFactoryLab() {
       // sessionStorage unavailable — nothing to hand over
     }
   }, []);
+
+  function askEstimate() {
+    void est.request({
+      operation: "chat",
+      model,
+      systemPrompt,
+      userPrompt,
+      maxTokens: Math.min(8192, Math.max(1, Math.round(Number(maxTokens) || 512))),
+    });
+  }
 
   async function send(confirmed = false) {
     setStreamText("");
@@ -217,13 +230,60 @@ export function TokenFactoryLab() {
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void send()} disabled={busy || userPrompt.trim().length === 0}>
-            {busy ? "Sending…" : "Send request"}
+          <Button
+            onClick={() => (demo ? void send() : askEstimate())}
+            disabled={busy || est.loading || userPrompt.trim().length === 0}
+          >
+            {busy ? "Sending…" : est.loading ? "Estimating…" : "Send request"}
           </Button>
-          <Button variant="ghost" onClick={clearAll} disabled={busy}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              clearAll();
+            }}
+            disabled={busy}
+          >
             Clear
           </Button>
         </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={busy}
+            onConfirm={() => {
+              est.clear();
+              void send(true);
+            }}
+            onCancel={est.clear}
+          />
+        </div>
+
+        <details className="mt-4 rounded-2xl border border-line bg-ivory/60 px-4 py-3">
+          <summary className="cursor-pointer text-xs font-medium text-slate">Request body — what this page will send</summary>
+          <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">
+            {JSON.stringify(
+              {
+                model,
+                systemPrompt,
+                userPrompt,
+                temperature: Number(temperature),
+                maxTokens: Number(maxTokens),
+                structured,
+                ...(structured === "json_schema" ? { jsonSchema } : {}),
+                stream,
+                demo,
+              },
+              null,
+              2,
+            )}
+          </pre>
+          <p className="mt-2 text-[11px] text-slate">
+            Sent to <code>POST /api/sarvam/chat</code>; the server adds the API key and calls /v2/chat/completions.
+          </p>
+        </details>
       </Card>
 
       {stream ? (

@@ -16,7 +16,16 @@ response.
 | `/playground/translation` | Translate (Mayura or Sarvam-Translate), transliterate, identify language | `POST /translate`, `/transliterate`, `/text-lid` |
 | `/playground/embeddings` | Embed texts, compare similarity, search a passage index, find near-duplicates | `POST /v2/embeddings` |
 | `/playground/prism` | Yes/no, choice and score questions with probabilities | `POST /v2/systemone` |
+| `/playground/voice-classroom` | Record or upload speech → transcript → AI answer → spoken answer, step by step with status, latency and cost | `POST /speech-to-text` → `POST /v2/chat/completions` → `POST /text-to-speech` |
+| `/playground/multilingual` | Ask in Hindi → answer → translate to Bengali → listen to both versions side by side | `POST /v2/chat/completions` → `POST /translate` → `POST /text-to-speech` |
 | `/study-scanner` | Upload notes → revision pack → searchable index → translation → audio | all of the above |
+
+## Cost estimate before every paid call
+
+Pressing an action button in **Real API mode** first calls `POST /api/sarvam/estimate` (free, no
+Sarvam call) and shows a panel: API, model, operation, input size, estimated ₹, the daily budget
+with what is left, and what would remain after this request. The call happens only after
+**Confirm and send**. Demo mode skips the panel. See `SARVAM_CREDIT_USAGE.md` for the budget rules.
 
 ## Real API mode and Demo mode
 

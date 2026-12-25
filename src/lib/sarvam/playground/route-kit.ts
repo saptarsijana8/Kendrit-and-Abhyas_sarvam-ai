@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { isPlaygroundEnabled } from "@/lib/sarvam/config";
 import { SarvamError } from "@/lib/sarvam/errors";
 import type { SpendCategory } from "@/lib/sarvam/pricing";
-import type { BudgetDecision } from "@/lib/sarvam/playground/budget-guard";
-import { consumeLocalRateLimit } from "@/lib/sarvam/playground/rate-limit";
+import { checkBudget, type BudgetDecision } from "@/lib/sarvam/playground/budget-guard";
+import { consumeLocalRateLimit, type RateLimitRule } from "@/lib/sarvam/playground/rate-limit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 
 /**
@@ -26,9 +26,12 @@ export function clientKey(request: Request): string {
   return request.headers.get("x-real-ip") ?? "local";
 }
 
+/** The estimate route is free, so it gets a larger bucket than the paid routes. */
+export const ESTIMATE_RATE_LIMIT: RateLimitRule = { limit: 120, windowMs: 60_000 };
+
 /** In-memory rate limit only — for routes the student app also uses (speech). */
-export function guardRateOnly(request: Request, bucket = "playground"): NextResponse | null {
-  const { allowed, retryAfterSeconds } = consumeLocalRateLimit(`${bucket}:${clientKey(request)}`);
+export function guardRateOnly(request: Request, bucket = "playground", rule?: RateLimitRule): NextResponse | null {
+  const { allowed, retryAfterSeconds } = consumeLocalRateLimit(`${bucket}:${clientKey(request)}`, rule);
   if (!allowed) {
     return jsonError("RATE_LIMITED", 429, "Too many requests. Try again in a moment.", { retryAfterSeconds });
   }
@@ -36,11 +39,11 @@ export function guardRateOnly(request: Request, bucket = "playground"): NextResp
 }
 
 /** Feature flag + in-memory rate limit. Returns a response when the request must stop. */
-export function guardPlayground(request: Request): NextResponse | null {
+export function guardPlayground(request: Request, bucket = "playground", rule?: RateLimitRule): NextResponse | null {
   if (!isPlaygroundEnabled()) {
     return jsonError("PLAYGROUND_DISABLED", 403, "The Sarvam Playground is turned off (SARVAM_ENABLE_PLAYGROUND=false).");
   }
-  return guardRateOnly(request);
+  return guardRateOnly(request, bucket, rule);
 }
 
 export async function readJsonBody(request: Request): Promise<{ ok: true; data: unknown } | { ok: false; response: NextResponse }> {
@@ -107,4 +110,28 @@ export function budgetBlocked(
       remainingTodayInr: decision.remainingTodayInr,
     }),
   };
+}
+
+export interface PaidRequestInput {
+  /** The budget category this call is charged to. */
+  api: SpendCategory;
+  model: string | null;
+  operation: string | null;
+  estimatedCostInr: number;
+  /** true only after the user pressed the confirm button in the estimate panel. */
+  confirmed: boolean;
+}
+
+/**
+ * The single budget check every paid /api/sarvam/* route calls, right after it
+ * has computed the estimate on the server from the validated body.
+ *
+ * Same rules for every route: daily ceiling, per-category ceiling, and an
+ * explicit confirmation when the estimate is above SARVAM_MAX_REQUEST_COST_INR.
+ * Returns null when the request may proceed.
+ */
+export function guardPaidRequest(input: PaidRequestInput): NextResponse | null {
+  const decision = checkBudget({ category: input.api, estimatedCostInr: input.estimatedCostInr, confirmed: input.confirmed });
+  if (decision.allowed) return null;
+  return budgetBlocked(decision, { api: input.api, model: input.model, operation: input.operation }).response;
 }

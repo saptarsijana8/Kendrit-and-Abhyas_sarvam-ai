@@ -49,6 +49,18 @@ export const PLAYGROUND_MODULES: PlaygroundModule[] = [
     purpose: "Structured decisions: yes/no, multiple choice and ordered scores with probabilities.",
   },
   {
+    href: "/playground/voice-classroom",
+    title: "Voice Classroom",
+    model: "saaras:v4 → sarvam-105b → bulbul:v4-flash",
+    purpose: "Speak a question → transcript → AI answer → spoken answer, with each API step's status, latency and cost.",
+  },
+  {
+    href: "/playground/multilingual",
+    title: "Multilingual learning",
+    model: "sarvam-105b → mayura:v1 → bulbul:v4-flash",
+    purpose: "Ask in Hindi, translate the answer to Bengali, and listen to both versions side by side.",
+  },
+  {
     href: "/study-scanner",
     title: "AI Study Scanner",
     model: "Document AI → Token Factory → Embeddings → Bulbul",

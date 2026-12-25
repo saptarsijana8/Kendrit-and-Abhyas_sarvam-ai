@@ -9,8 +9,7 @@ import {
 } from "@/lib/sarvam/document-ai";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateDocumentAiCostInr } from "@/lib/sarvam/pricing";
-import { checkBudget } from "@/lib/sarvam/playground/budget-guard";
-import { budgetBlocked, guardPlayground, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
 import { putTemp } from "@/lib/sarvam/playground/temporary-storage";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { DOC_AI_SUBMIT_FIELDS, firstSarvamIssue } from "@/lib/validation/sarvam-schemas";
@@ -94,10 +93,14 @@ export async function POST(request: Request) {
     });
   }
 
-  const decision = checkBudget({ category: "document_ai", estimatedCostInr, confirmed: input.confirmed === "true" });
-  if (!decision.allowed) {
-    return budgetBlocked(decision, { api: "document_ai", model: "sarvam-vision-v1", operation }).response;
-  }
+  const blocked = guardPaidRequest({
+    api: "document_ai",
+    model: "sarvam-vision-v1",
+    operation,
+    estimatedCostInr,
+    confirmed: input.confirmed === "true",
+  });
+  if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
     return mapSarvamError(new SarvamError("not_configured", "SARVAM_API_KEY is not set on the server."));
   }

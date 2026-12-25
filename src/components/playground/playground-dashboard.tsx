@@ -79,9 +79,11 @@ export function PlaygroundDashboard() {
             <CardTitle>Sarvam connection</CardTitle>
             {status ? (
               <CardHint className="mt-1">
-                {status.configured
-                  ? "SARVAM_API_KEY is set on the server. Real API mode is available on every page."
-                  : "SARVAM_API_KEY is not set on this server. Every page works in Demo mode; real API calls return a clear error until the key is added."}
+                {!status.playgroundEnabled
+                  ? "The Playground is switched off on this server (SARVAM_ENABLE_PLAYGROUND=false). Pages are visible, but every API call returns 403 PLAYGROUND_DISABLED until the flag is set to true and the server restarted."
+                  : status.configured
+                    ? "SARVAM_API_KEY is set on the server. Real API mode is available on every page."
+                    : "SARVAM_API_KEY is not set on this server. Every page works in Demo mode; real API calls return a clear error until the key is added."}
               </CardHint>
             ) : (
               <CardHint className="mt-1">{error ?? "Checking…"}</CardHint>

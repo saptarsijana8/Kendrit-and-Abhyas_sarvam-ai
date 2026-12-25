@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Input, Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ModeBadge, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
 import { friendlyError } from "@/components/playground/use-playground-call";
 
@@ -60,6 +63,7 @@ export function PrismLab() {
   const [latency, setLatency] = useState<number | null>(null);
   const [cost, setCost] = useState<number | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const est = useEstimate();
 
   function addQuestion() {
     const lines = options
@@ -94,11 +98,7 @@ export function PrismLab() {
     setQuestions((previous) => [...previous, { id: `q${previous.length + 1}`, type, instructions, criteria }]);
   }
 
-  async function run(confirmed = false) {
-    if (questions.length === 0 || state.trim().length === 0) return;
-    setBusy(true);
-    setError(null);
-    setAnswers(null);
+  function buildPayload(): Record<string, unknown> {
     const payload: Record<string, unknown> = {};
     for (const question of questions) {
       if (question.type === "noul") {
@@ -115,6 +115,24 @@ export function PrismLab() {
         payload[question.id] = { type: "score", instructions: question.instructions, criteria: question.criteria };
       }
     }
+    return payload;
+  }
+
+  function askEstimate() {
+    if (questions.length === 0 || state.trim().length === 0) return;
+    if (demo) {
+      void run(false);
+      return;
+    }
+    void est.request({ operation: "prism", state, questions: buildPayload() });
+  }
+
+  async function run(confirmed = false) {
+    if (questions.length === 0 || state.trim().length === 0) return;
+    setBusy(true);
+    setError(null);
+    setAnswers(null);
+    const payload = buildPayload();
     try {
       const response = await fetch("/api/sarvam/decisions", {
         method: "POST",
@@ -217,12 +235,13 @@ export function PrismLab() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void run()} disabled={busy || questions.length === 0}>
-            {busy ? "Deciding…" : "Run decision"}
+          <Button onClick={askEstimate} disabled={busy || est.loading || questions.length === 0 || state.trim().length === 0}>
+            {busy ? "Deciding…" : est.loading ? "Estimating…" : "Run decision"}
           </Button>
           <Button
             variant="ghost"
             onClick={() => {
+              est.clear();
               setState(MISTAKE_PRESET.state);
               setQuestions([MISTAKE_PRESET.question]);
               setAnswers(null);
@@ -231,6 +250,32 @@ export function PrismLab() {
           >
             Load example
           </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              est.clear();
+              setState("");
+              setQuestions([]);
+              setAnswers(null);
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            Clear
+          </Button>
+        </div>
+
+        <div className="mt-4">
+          <EstimateCard
+            estimate={est.estimate}
+            error={est.error}
+            busy={busy}
+            onConfirm={() => {
+              est.clear();
+              void run(true);
+            }}
+            onCancel={est.clear}
+          />
         </div>
       </Card>
 
@@ -242,6 +287,7 @@ export function PrismLab() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>Answers</CardTitle>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate">
+              <CopyButton value={JSON.stringify(answers, null, 2)} label="Copy answers" />
               <ModeBadge mode={mode} />
               {latency !== null ? <span>Processing time: {latency} ms</span> : null}
               {cost !== null ? <span>Estimated cost: ₹{cost.toFixed(4)}</span> : null}

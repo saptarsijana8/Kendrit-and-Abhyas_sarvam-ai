@@ -37,6 +37,7 @@ export const sarvamSttFieldsSchema = z.object({
   languageCode: languageCodeOrUnknown.optional().default("unknown"),
   mode: z.enum([...STT_MODES] as [string, ...string[]]).optional().default("transcribe"),
   demo: z.enum(["true", "false"]).optional().default("false"),
+  confirmed: z.enum(["true", "false"]).optional().default("false"),
 });
 
 export const sarvamTtsSchema = z.object({
@@ -103,6 +104,7 @@ export const sarvamEmbeddingsSchema = z.object({
   task: z.enum(EMBEDDING_TASKS).optional().default("document"),
   title: z.string().trim().max(200).optional(),
   demo: z.boolean().optional().default(false),
+  confirmed: z.boolean().optional().default(false),
 });
 
 export type SarvamEmbeddingsInput = z.infer<typeof sarvamEmbeddingsSchema>;
@@ -129,6 +131,7 @@ export const sarvamDecisionsSchema = z.object({
   state: z.string().trim().min(1, "Add the text to decide on.").max(20000),
   questions: z.record(z.string().min(1).max(60), prismQuestionSchema),
   demo: z.boolean().optional().default(false),
+  confirmed: z.boolean().optional().default(false),
 });
 
 export type SarvamDecisionsInput = z.infer<typeof sarvamDecisionsSchema>;
@@ -162,3 +165,49 @@ export function firstSarvamIssue(error: z.ZodError): string {
   const issue = error.issues[0];
   return issue?.message ?? "Please check the form and try again.";
 }
+
+/**
+ * POST /api/sarvam/estimate — pre-request cost estimate.
+ * A discriminated union on `operation`; every field the estimator needs and
+ * nothing else. Validated before it reaches estimateRequest().
+ */
+export const sarvamEstimateSchema = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("chat"),
+    model: z.enum(CHAT_MODEL_IDS as [string, ...string[]]),
+    systemPrompt: z.string().max(4000).optional().default(""),
+    userPrompt: z.string().trim().min(1).max(8000),
+    maxTokens: z.number().int().min(1).max(8192).optional().default(1024),
+  }),
+  z.object({
+    operation: z.literal("stt"),
+    durationSeconds: z.number().min(0).max(30).optional().default(0),
+  }),
+  z.object({
+    operation: z.literal("tts"),
+    characters: z.number().int().min(1).max(2500),
+  }),
+  z.object({
+    operation: z.literal("document_ai"),
+    docOperation: z.enum(DOC_AI_OPERATIONS),
+    pages: z.number().int().min(1).max(10),
+    extractMode: z.enum(["basic", "advanced"]).optional().default("basic"),
+  }),
+  z.object({
+    operation: z.literal("translate"),
+    action: z.enum(["translate", "transliterate", "lid"]).optional().default("translate"),
+    input: z.string().trim().min(1).max(2000),
+    model: z.enum(["mayura:v1", "sarvam-translate:v1"]).optional().default("mayura:v1"),
+  }),
+  z.object({
+    operation: z.literal("embeddings"),
+    texts: z.array(z.string().trim().min(1).max(20000)).min(1).max(64),
+  }),
+  z.object({
+    operation: z.literal("prism"),
+    state: z.string().trim().min(1).max(20000),
+    questions: z.record(z.string().min(1).max(60), z.unknown()),
+  }),
+]);
+
+export type SarvamEstimateInput = z.infer<typeof sarvamEstimateSchema>;
