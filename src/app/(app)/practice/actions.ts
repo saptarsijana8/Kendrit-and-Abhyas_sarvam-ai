@@ -13,7 +13,6 @@ import { mistakeConfidence, mistakeStatusFor, suggestMistakeCategory } from "@/l
 import { refreshRecommendation } from "@/lib/learning/persist-recommendation";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { MistakeCategory } from "@/lib/types";
 import { truncate } from "@/lib/utils/format";
 import {
@@ -421,21 +420,4 @@ export async function createCardFromMistakeAction(input: { responseId: string })
   revalidatePath(`/practice/${response.attempt_id}`);
   revalidatePath("/recall");
   return { ok: true };
-}
-
-/** Used by the runner after a successful submit to re-render the result view. */
-export async function getAttemptStatusAction(attemptId: string): Promise<{ submitted: boolean }> {
-  const id = idSchema.safeParse(attemptId);
-  if (!id.success) return { submitted: false };
-
-  const session = await requireSession();
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase
-    .from("quiz_attempts")
-    .select("submitted_at")
-    .eq("id", id.data)
-    .eq("user_id", session.userId)
-    .maybeSingle();
-
-  return { submitted: Boolean(data?.submitted_at) };
 }

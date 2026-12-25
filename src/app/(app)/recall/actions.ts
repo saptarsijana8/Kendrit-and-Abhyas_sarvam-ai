@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth/session";
-import { applyReview, describeNextReview, parseCardState, serializeCardState, type ReviewRating } from "@/lib/learning/fsrs";
+import { applyReview, describeNextReview, serializeCardState, type ReviewRating } from "@/lib/learning/fsrs";
 import { refreshRecommendation } from "@/lib/learning/persist-recommendation";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -132,10 +132,4 @@ export async function reviewCardAction(input: { cardId: string; rating: number }
     dueAt: nextCard.due.toISOString(),
     nextReview: describeNextReview(nextCard.due, now),
   };
-}
-
-/** Used by the review screen to show what the stored state looks like (tests). */
-export async function previewNextDue(fsrsState: unknown, now: Date = new Date()): Promise<string> {
-  const card = parseCardState(fsrsState, now);
-  return card.due.toISOString();
 }
