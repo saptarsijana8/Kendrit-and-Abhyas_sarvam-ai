@@ -1,6 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { getSarvamConfig } from "@/lib/env";
+import { SarvamError } from "@/lib/sarvam/errors";
+import { sarvamStream } from "@/lib/sarvam/client";
+
+export { SarvamError } from "@/lib/sarvam/errors";
+export type { SarvamErrorKind } from "@/lib/sarvam/errors";
 
 /**
  * Sarvam Token Factory adapter — the ONLY place that talks to the LLM.
@@ -8,7 +13,7 @@ import { getSarvamConfig } from "@/lib/env";
  * Verified against docs.sarvam.ai on 2026-12-25:
  *   POST https://api.sarvam.ai/v2/chat/completions  (OpenAI-compatible)
  *   auth header: api-subscription-key
- *   body: { model, messages, temperature?, max_tokens? }
+ *   body: { model, messages, temperature?, max_tokens?, response_format? }
  *   response: { choices[0].message.content, usage }
  * The model ID comes from SARVAM_CHAT_MODEL (default sarvam-105b).
  */
@@ -20,27 +25,18 @@ export interface ChatMessage {
   content: string;
 }
 
+export interface ChatUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+}
+
 export interface ChatCompletionResult {
   content: string;
   model: string;
   finishReason: string | null;
-  usage: { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null };
+  usage: ChatUsage;
   latencyMs: number;
-}
-
-export type SarvamErrorKind = "not_configured" | "timeout" | "http" | "invalid_response" | "network";
-
-export class SarvamError extends Error {
-  readonly kind: SarvamErrorKind;
-  readonly status: number | null;
-
-  constructor(kind: SarvamErrorKind, message: string, options: { status?: number; cause?: unknown } = {}) {
-    super(message);
-    this.name = "SarvamError";
-    this.kind = kind;
-    this.status = options.status ?? null;
-    if (options.cause !== undefined) this.cause = options.cause;
-  }
 }
 
 const completionSchema = z.object({
@@ -62,21 +58,11 @@ const completionSchema = z.object({
     .optional(),
 });
 
-const errorBodySchema = z.object({
-  error: z
-    .object({ message: z.string().optional() })
-    .or(z.object({ message: z.string().optional() }).passthrough())
-    .optional(),
-  message: z.string().optional(),
-});
-
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-function readErrorMessage(body: unknown): string | null {
-  const parsed = errorBodySchema.safeParse(body);
-  if (!parsed.success) return null;
-  return parsed.data.error?.message ?? parsed.data.message ?? null;
-}
+export type ResponseFormat =
+  | { type: "json_object" }
+  | { type: "json_schema"; json_schema: { name: string; schema: Record<string, unknown>; strict?: boolean } };
 
 export interface CompletionOptions {
   messages: ChatMessage[];
@@ -85,6 +71,9 @@ export interface CompletionOptions {
   timeoutMs?: number;
   /** Optional opaque id (a conversation UUID) sent as x-session-affinity. */
   sessionAffinity?: string;
+  /** Override SARVAM_CHAT_MODEL for this call (playground model selector). */
+  model?: string;
+  responseFormat?: ResponseFormat;
 }
 
 /** Call the chat completions endpoint. Throws SarvamError on any failure. */
@@ -101,11 +90,12 @@ export async function createChatCompletion(options: CompletionOptions): Promise<
 
   try {
     const payload: Record<string, unknown> = {
-      model: config.model,
+      model: options.model ?? config.model,
       messages: options.messages,
     };
     if (options.temperature !== undefined) payload.temperature = options.temperature;
     if (options.maxTokens !== undefined) payload.max_tokens = options.maxTokens;
+    if (options.responseFormat !== undefined) payload.response_format = options.responseFormat;
 
     const response = await fetch(`${config.baseUrl}/v2/chat/completions`, {
       method: "POST",
@@ -129,7 +119,7 @@ export async function createChatCompletion(options: CompletionOptions): Promise<
     }
 
     if (!response.ok) {
-      const message = readErrorMessage(rawBody) ?? `Sarvam API returned HTTP ${response.status}.`;
+      const message = readMessage(rawBody) ?? `Sarvam API returned HTTP ${response.status}.`;
       throw new SarvamError("http", message, { status: response.status });
     }
 
@@ -146,7 +136,7 @@ export async function createChatCompletion(options: CompletionOptions): Promise<
 
     return {
       content,
-      model: parsed.data.model ?? config.model,
+      model: parsed.data.model ?? options.model ?? config.model,
       finishReason: choice?.finish_reason ?? null,
       usage: {
         promptTokens: parsed.data.usage?.prompt_tokens ?? null,
@@ -164,4 +154,121 @@ export async function createChatCompletion(options: CompletionOptions): Promise<
   } finally {
     clearTimeout(timer);
   }
+}
+
+function readMessage(body: unknown): string | null {
+  if (body === null || typeof body !== "object") return null;
+  const record = body as Record<string, unknown>;
+  const error = record.error;
+  if (error && typeof error === "object") {
+    const message = (error as Record<string, unknown>).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  if (typeof record.message === "string" && record.message.trim()) return record.message;
+  return null;
+}
+
+export type ChatStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "done"; model: string | null; usage: ChatUsage; finishReason: string | null };
+
+const streamChunkSchema = z.object({
+  model: z.string().optional(),
+  choices: z
+    .array(
+      z.object({
+        delta: z.object({ content: z.string().nullable().optional() }).optional(),
+        finish_reason: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
+  usage: z
+    .object({
+      prompt_tokens: z.number().nullable().optional(),
+      completion_tokens: z.number().nullable().optional(),
+      total_tokens: z.number().nullable().optional(),
+    })
+    .optional(),
+});
+
+/**
+ * Server-sent-events chat completion. Yields text deltas, then one `done`
+ * event with the final usage (stream_options.include_usage). The last SSE
+ * chunk can carry an empty choices array — handled below.
+ */
+export async function* streamChatCompletion(options: CompletionOptions): AsyncGenerator<ChatStreamEvent> {
+  const config = getSarvamConfig();
+  if (!config) throw new SarvamError("not_configured", "SARVAM_API_KEY is not set.");
+
+  const payload: Record<string, unknown> = {
+    model: options.model ?? config.model,
+    messages: options.messages,
+    stream: true,
+    stream_options: { include_usage: true },
+  };
+  if (options.temperature !== undefined) payload.temperature = options.temperature;
+  if (options.maxTokens !== undefined) payload.max_tokens = options.maxTokens;
+  if (options.responseFormat !== undefined) payload.response_format = options.responseFormat;
+
+  const { response } = await sarvamStream({
+    path: "/v2/chat/completions",
+    json: payload,
+    timeoutMs: options.timeoutMs ?? 120_000,
+  });
+
+  if (!response.body) throw new SarvamError("invalid_response", "Sarvam returned an empty stream.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let model: string | null = null;
+  let finishReason: string | null = null;
+  let usage: ChatUsage = { promptTokens: null, completionTokens: null, totalTokens: null };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payloadText = line.slice(5).trim();
+        if (!payloadText) continue;
+        if (payloadText === "[DONE]") continue;
+
+        let json: unknown;
+        try {
+          json = JSON.parse(payloadText);
+        } catch {
+          continue;
+        }
+        const parsed = streamChunkSchema.safeParse(json);
+        if (!parsed.success) continue;
+
+        if (parsed.data.model) model = parsed.data.model;
+        if (parsed.data.usage) {
+          usage = {
+            promptTokens: parsed.data.usage.prompt_tokens ?? null,
+            completionTokens: parsed.data.usage.completion_tokens ?? null,
+            totalTokens: parsed.data.usage.total_tokens ?? null,
+          };
+        }
+        const choice = parsed.data.choices?.[0];
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        const text = choice?.delta?.content;
+        if (typeof text === "string" && text.length > 0) {
+          yield { type: "delta", text };
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  yield { type: "done", model: model ?? options.model ?? config.model, usage, finishReason };
 }

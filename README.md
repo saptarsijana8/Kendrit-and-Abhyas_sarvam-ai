@@ -23,6 +23,9 @@ spaced repetition, Zod for validation and Sarvam Token Factory as the LLM.
 | **Home** | Greeting, a daily note, "continue learning", a gentle review reminder, a quiet 7-dot weekly rhythm, a daily intention and a focus timer. No ranks, no percentages, no streak warnings. |
 | **Languages** | English, हिन्दी, বাংলা, தமிழ் for the interface and for tutor replies (per-conversation). |
 | **Account** | Sign up, sign in, sign out, and password reset (email link → new password). |
+| **Sarvam Playground** | `/playground` — a developer dashboard for every Sarvam API the project uses: Token Factory, Saaras v4, Bulbul v4 Flash, Document AI (Parse / Extract / Split / Classify), Mayura + Sarvam-Translate, EmbeddingGemma 2 and Sarvam Prism. Each page runs in **Real API mode** or **Demo mode** (a labelled local sample, no credits). Works without Supabase or a login. |
+| **AI Study Scanner** | `/study-scanner` — upload a PDF or photo, edit the extracted text, get a revision pack (summary, concepts, definitions, notes, FAQs, practice questions, quiz, flashcards), a searchable passage index with grounded answers, a translation and a spoken summary. |
+| **Voice in ASK** | A **Speak** button in the composer (Saaras v4 → transcript you review before sending) and **Listen to this answer** under every tutor reply (Bulbul v4 Flash). |
 
 Design follows `docs/ui-ux-guidelines.md`: warm ivory, deep navy, muted teal, subtle
 lavender and apricot, generous whitespace, restrained motion, WCAG AA contrast.
@@ -44,6 +47,13 @@ Everything in `docs/` is the source of truth:
 | `SECURITY_AUDIT.md` | the security posture after the hardening pass, and remaining risks |
 | `FIXES_AND_IMPROVEMENTS.md` | each finding → the fix → the file → the test |
 | `TESTING_REPORT.md` | every command run, with PASS / FAIL / BLOCKED / NOT RUN |
+| `SARVAM_PLAYGROUND_IMPLEMENTATION_PLAN.md` | what existed before, what was missing, the architecture of the playground |
+| `SARVAM_PLAYGROUND_GUIDE.md` | how to use `/playground`, real vs demo mode, how to add a call |
+| `SARVAM_API_INTEGRATIONS.md` | endpoint, model, request/response shape and status of every Sarvam integration |
+| `SARVAM_CREDIT_USAGE.md` | current rates in ₹, the budget shares, how the guard behaves |
+| `SARVAM_EVALUATION_REPORT.md` | what was run, what passed, what is blocked, what was not verified |
+| `SARVAM_SECURITY_REPORT.md` | key handling, input limits, cost abuse, uploads and privacy |
+| `STUDY_SCANNER_GUIDE.md` | the Study Scanner steps, cost per run and limits |
 
 ---
 
@@ -157,9 +167,12 @@ keeps working.
 | `NEXT_PUBLIC_SUPABASE_URL` | browser + server | project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | browser + server | protected by RLS |
 | `SUPABASE_SERVICE_ROLE_KEY` | **server only** | bypasses RLS; required for any saved data |
-| `SARVAM_API_KEY` | **server only** | optional; enables the tutor |
+| `SARVAM_API_KEY` | **server only** | optional; enables the tutor, the playground's real API mode and voice |
 | `SARVAM_BASE_URL` | server | default `https://api.sarvam.ai` |
 | `SARVAM_CHAT_MODEL` | server | default `sarvam-105b` |
+| `SARVAM_ENABLE_PLAYGROUND` | server | default `true`; `false` turns off the playground pages and `/api/sarvam/*` (the two speech routes stay on for ASK) |
+| `SARVAM_DAILY_BUDGET_INR` | server | local daily budget in ₹ (IST); empty = no daily ceiling |
+| `SARVAM_MAX_REQUEST_COST_INR` | server | a request estimated above this asks for confirmation; default `5` |
 | `DATABASE_URL` | tests only | a PostgreSQL the db tests may reset |
 
 Never prefix a secret with `NEXT_PUBLIC_`. `GET /api/health` tells you which pieces are
@@ -255,9 +268,17 @@ Sarvam or Vercel there):
 6. Decide the open product questions listed in `docs/content-and-evaluation.md`
    (`UNRESOLVED` items).
 
-Not built (Phase 8, optional): speech in/out, Document AI uploads, Voice Agents,
-Content Studio. The private storage bucket and its policies are in place so a future
-upload flow starts from a safe base.
+Not built (Phase 8, optional): Voice Agents, Content Studio, Dubbing and Instant Voice
+Cloning. Speech in/out, Document AI, translation, embeddings and Prism are built in the
+Sarvam Playground and the Study Scanner — they are **blocked only on `SARVAM_API_KEY`**.
+The private storage bucket and its policies are in place so a future upload flow starts
+from a safe base.
+
+For the playground specifically:
+
+7. Add `SARVAM_API_KEY` to the server and open `/playground`; run one small real call per
+   page (the cheapest tour is in `SARVAM_CREDIT_USAGE.md`, about ₹1 in total).
+8. Set `SARVAM_DAILY_BUDGET_INR` to your usable balance before the demo.
 
 ---
 
@@ -279,12 +300,108 @@ upload flow starts from a safe base.
 - Runtime smoke test of the built server: `/`, `/login`, `/signup` return 200;
   `/home`, `/ask`, `/teacher` redirect to `/login` when signed out; `/api/health` OK
 - Headless Chromium screenshots of the landing and login pages at 1440×900 and 390×844
+- `npm run build` with the playground: 39 routes; `/playground`, its 7 module pages and
+  `/study-scanner` render with **no Supabase env** (HTTP 200 each, checked on the built
+  server)
+- Playground demo flow over HTTP: status, chat, speech to text, text to speech,
+  translate, embeddings, decisions, Document AI submit → status → results; and
+  `503 SARVAM_NOT_CONFIGURED` for a real call with no key
+- Budget guard over HTTP: a 10-page advanced Extract returns `428 CONFIRMATION_REQUIRED`
+  (₹25 estimate) and proceeds once confirmed
+- Unit tests for the new adapters, pricing, budget guard, chunking/retrieval and
+  schemas: 41 tests (stubbed `fetch`) — total 137 with the existing suite
 
 **Not verified (no access)**
 
 - Sign-up / sign-in against a live Supabase Auth project
 - The authenticated screens rendered with real data (they need a project)
-- One real Sarvam completion
+- One real Sarvam completion — and therefore any live call from the playground
+  (every integration is **BLOCKED** on `SARVAM_API_KEY`)
+- Model behaviour: answer quality, OCR accuracy, transcription accuracy
+- The `test:db` suite for this change (no schema change was made)
 - The migrations applied to a live Supabase project (tested on PostgreSQL 16 with
   Supabase-shaped stubs instead)
 - Deployment
+
+---
+
+## 12. Sarvam Playground and Study Scanner
+
+A dedicated, Supabase-free area for the whole Sarvam AI ecosystem. Open
+`http://localhost:3000/playground` (no login, no database).
+
+![Playground overview](docs/screenshots/playground-overview.png)
+
+### Architecture
+
+```text
+Browser — /playground/*, /study-scanner, ASK voice buttons
+   │   fetch JSON / multipart (never sees SARVAM_API_KEY)
+   ▼
+src/app/api/sarvam/*            guard (rate limit) → zod → cost estimate → budget guard
+   │                            → adapter → recordUsage → JSON with mode: "real" | "demo"
+   ▼
+src/lib/sarvam/*  (adapters)    client.ts (timeout, error map, Retry-After), pricing.ts,
+   │                            token-factory, saaras, bulbul, document-ai, translation,
+   │                            embeddings, prism, rag, demo
+   ▼
+https://api.sarvam.ai           header: api-subscription-key
+```
+
+- Playground pages live outside the `(app)` route group: no session, no Supabase.
+- `src/lib/sarvam/playground/` holds the local usage ledger, budget guard, in-memory rate
+  limit and the bounded demo-job store.
+- The usage ledger is a **local estimate** of what this server sent today; it is not the
+  Sarvam account balance.
+
+### API integration matrix
+
+| Product | Model / operation | Status |
+|---|---|---|
+| Token Factory chat | `sarvam-105b` (+ streaming, JSON mode, JSON schema) | Implemented · Mock tested · **Real API: Blocked** (no key) |
+| Saaras v4 | `saaras:v4` 5 output modes | Implemented · Mock tested · Blocked |
+| Bulbul v4 Flash | `bulbul:v4-flash` persona voices | Implemented · Mock tested · Blocked |
+| Document AI | `sarvam-vision-v1` Parse / Extract / Split / Classify + job polling | Implemented · Mock tested · Blocked |
+| Mayura | `mayura:v1` | Implemented · Mock tested · Blocked |
+| Sarvam-Translate | `sarvam-translate:v1` | Implemented · Mock tested · Blocked |
+| Transliteration · Language ID | `/transliterate`, `/text-lid` | Implemented · Mock tested · Blocked |
+| EmbeddingGemma 2 | `embeddinggemma-2` | Implemented · Mock tested · Blocked |
+| Sarvam Prism | `sarvam-prism` | Implemented · Mock tested · Blocked |
+| Instant Voice Cloning · Dubbing · Voice Agents · Content Studio | — | **Planned / not started** |
+
+"Mock tested" = a unit test with a stubbed `fetch`; no live Sarvam call has been made yet.
+The full endpoint list, request shapes and error mapping are in
+`SARVAM_API_INTEGRATIONS.md`.
+
+### Demo instructions
+
+1. `npm run dev`, open `/playground`. With no key the status card says *No API key* and the
+   labs start in **Demo mode** — every answer is labelled `DEMO MODE` and nothing is charged.
+2. Walk `/playground/token-factory` → `/playground/saaras` → `/playground/bulbul` →
+   `/playground/document-ai` → `/playground/translation` → `/playground/embeddings` →
+   `/playground/prism`.
+3. Open `/study-scanner` and run Scan → Generate revision pack → Index for search →
+   Search passages → Answer with sources → Translate summary → Listen to summary.
+4. Add `SARVAM_API_KEY` (and optionally `SARVAM_DAILY_BUDGET_INR`) to `.env.local`, restart,
+   and switch one page to **Real API mode**. The cheapest first tour (about ₹1) is in
+   `SARVAM_CREDIT_USAGE.md`.
+
+![Token Factory playground](docs/screenshots/playground-token-factory.png)
+
+![Study Scanner on a phone](docs/screenshots/study-scanner-mobile.png)
+
+### Three demonstration workflows
+
+| Demo | Steps | APIs |
+|---|---|---|
+| Voice classroom | Speak → transcript (editable) → Send to AI Tutor → answer → Listen | Saaras v4 → Token Factory → Bulbul v4 Flash |
+| AI Study Scanner | Upload PDF → Parse → revision pack + quiz + flashcards → index → search → grounded answer → translate → audio | Document AI → Token Factory → EmbeddingGemma 2 → Mayura → Bulbul |
+| Multilingual learning | Ask in Hindi → tutor answer → translate to Bengali → Bengali audio → compare side by side | Token Factory → Mayura → Bulbul |
+
+### Cost controls
+
+- Every request shows its estimate in ₹; `SARVAM_DAILY_BUDGET_INR` sets the daily ceiling and
+  the shares (15 / 10 / 10 / 25 / 10 / 5 / 5 %, 20 % reserve).
+- Above `SARVAM_MAX_REQUEST_COST_INR` (default ₹5) the page asks to confirm (`428`).
+- No automatic retries; 402 and 429 are shown, not retried. Limits are enforced before the
+  call. Details: `SARVAM_CREDIT_USAGE.md`.
