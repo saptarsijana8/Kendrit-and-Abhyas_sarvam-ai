@@ -12,7 +12,8 @@
     "test:unit": "vitest run",
     "test:db": "vitest run --config vitest.db.config.mts",
     "test:all": "npm run test:unit && npm run test:db",
-    "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run build",
+    "test:live": "vitest run --config vitest.live.config.mts"
   },
   "dependencies": {
     "@supabase/ssr": "0.10.0",

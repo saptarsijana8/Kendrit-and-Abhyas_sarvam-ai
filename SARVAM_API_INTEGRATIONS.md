@@ -7,27 +7,29 @@ docs.sarvam.ai on **2026-12-25**.
 
 | Product | Model / operation | Endpoint | Adapter | Route | Status |
 | --- | --- | --- | --- | --- | --- |
-| Token Factory | `sarvam-105b` chat, streaming, JSON mode, JSON schema | `POST /v2/chat/completions` | `src/lib/sarvam/token-factory.ts` | `/api/sarvam/chat`, `/api/tutor` | Implemented · Mock tested (stubbed fetch) · **Live call: Blocked** (no key) |
-| Saaras v4 | `saaras:v4` transcribe / translate / verbatim / translit / codemix | `POST /speech-to-text` | `src/lib/sarvam/saaras.ts` | `/api/sarvam/speech-to-text` | Implemented · Mock tested · Live: Blocked |
-| Bulbul v4 Flash | `bulbul:v4-flash` speech synthesis | `POST /text-to-speech` | `src/lib/sarvam/bulbul.ts` | `/api/sarvam/text-to-speech` | Implemented · Mock tested · Live: Blocked |
-| Document AI | `sarvam-vision-v1` Parse | `POST /doc-ai/v1/job/parse` | `src/lib/sarvam/document-ai.ts` | `/api/sarvam/document-ai` + `/job` | Implemented · Mock tested · Live: Blocked |
-| Document AI | Extract (basic / advanced) | `POST /doc-ai/v1/job/extract` | same | same | Implemented · Mock tested · Live: Blocked |
-| Document AI | Split | `POST /doc-ai/v1/job/split` | same | same | Implemented · Mock tested · Live: Blocked |
-| Document AI | Classify | `POST /doc-ai/v1/job/classify` | same | same | Implemented · Mock tested · Live: Blocked |
-| Document AI | job status / results | `GET /doc-ai/v1/job/{id}/status`, `/results` | same | `/api/sarvam/document-ai/job` | Implemented · Mock tested · Live: Blocked |
-| Mayura | `mayura:v1` translate, 4 styles, script control, `auto` detect | `POST /translate` | `src/lib/sarvam/translation.ts` | `/api/sarvam/translate` | Implemented · Mock tested · Live: Blocked |
-| Sarvam-Translate | `sarvam-translate:v1`, 22 languages, formal | `POST /translate` | same | same | Implemented · Mock tested · Live: Blocked |
-| Transliteration | Indic ↔ Roman | `POST /transliterate` | same | same | Implemented · Mock tested · Live: Blocked |
-| Language ID | language + script | `POST /text-lid` | same | same | Implemented · Mock tested · Live: Blocked |
-| EmbeddingGemma 2 | `embeddinggemma-2`, 768-dim, task prefixes | `POST /v2/embeddings` | `src/lib/sarvam/embeddings.ts` | `/api/sarvam/embeddings` | Implemented · Mock tested · Live: Blocked |
-| Sarvam Prism | `sarvam-prism` noul / choice / score | `POST /v2/systemone` | `src/lib/sarvam/prism.ts` | `/api/sarvam/decisions` | Implemented · Mock tested · Live: Blocked |
+| Token Factory | `sarvam-105b` chat, streaming, JSON mode, JSON schema | `POST /v2/chat/completions` | `src/lib/sarvam/token-factory.ts` | `/api/sarvam/chat`, `/api/tutor` | Implemented · Mock tested · **Real API tested 2026-12-25** |
+| Saaras v4 | `saaras:v4` transcribe / translate / verbatim / translit / codemix | `POST /speech-to-text` | `src/lib/sarvam/saaras.ts` | `/api/sarvam/speech-to-text` | Implemented · Mock tested · **Real API tested 2026-12-25** (transcribe mode) |
+| Bulbul v4 Flash | `bulbul:v4-flash` speech synthesis | `POST /text-to-speech` | `src/lib/sarvam/bulbul.ts` | `/api/sarvam/text-to-speech` | Implemented · Mock tested · **Real API tested 2026-12-25** |
+| Document AI | `sarvam-vision-v1` Parse | `POST /doc-ai/v1/job/parse` | `src/lib/sarvam/document-ai.ts` | `/api/sarvam/document-ai` + `/job` | Implemented · Mock tested · **Real API tested 2026-12-25** (2-page PDF) |
+| Document AI | Extract (basic / advanced) | `POST /doc-ai/v1/job/extract` | same | same | Implemented · Mock tested · Live: not called |
+| Document AI | Split | `POST /doc-ai/v1/job/split` | same | same | Implemented · Mock tested · Live: not called |
+| Document AI | Classify | `POST /doc-ai/v1/job/classify` | same | same | Implemented · Mock tested · Live: not called |
+| Document AI | job status / results | `GET /doc-ai/v1/job/{id}/status`, `/results` | same | `/api/sarvam/document-ai/job` | Implemented · Mock tested · **Real API tested 2026-12-25** |
+| Mayura | `mayura:v1` translate, 4 styles, script control, `auto` detect | `POST /translate` | `src/lib/sarvam/translation.ts` | `/api/sarvam/translate` | Implemented · Mock tested · **Real API tested 2026-12-25** (en → hi, auto) |
+| Sarvam-Translate | `sarvam-translate:v1`, 22 languages, formal | `POST /translate` | same | same | Implemented · Mock tested · Live: not called |
+| Transliteration | Indic ↔ Roman | `POST /transliterate` | same | same | Implemented · Mock tested · Live: not called |
+| Language ID | language + script | `POST /text-lid` | same | same | Implemented · Mock tested · **Real API tested 2026-12-25** |
+| EmbeddingGemma 2 | `embeddinggemma-2`, 768-dim, task prefixes | `POST /v2/embeddings` | `src/lib/sarvam/embeddings.ts` | `/api/sarvam/embeddings` | Implemented · Mock tested · **Real API tested 2026-12-25** |
+| Sarvam Prism | `sarvam-prism` noul / choice / score | `POST /v2/systemone` | `src/lib/sarvam/prism.ts` | `/api/sarvam/decisions` | Implemented · Mock tested · **Real API tested 2026-12-25** |
 | Instant Voice Cloning | — | — | — | — | **Planned** (needs an authorized voice sample + consent) |
 | Dubbing | — | — | — | — | **Planned** (paid, disabled by default) |
 | Voice Agents | — | — | — | — | **Not started** (availability for this account not verified) |
 | Content Studio | — | — | — | — | **Not started** (no documented export API verified) |
 
 "Mock tested" means a unit test stubs `global.fetch` and asserts the request shape and the
-response parsing — not that Sarvam answered.
+response parsing. "Real API tested 2026-12-25" means one small live call was made and parsed
+successfully — results, latencies and the estimated spend are in `SARVAM_EVALUATION_REPORT.md` §3.
+Re-run the live checks with `npm run test:live` (opt-in, needs `SARVAM_API_KEY`, about ₹1.20).
 
 ## Authentication
 

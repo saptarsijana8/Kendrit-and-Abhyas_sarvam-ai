@@ -310,14 +310,17 @@ For the playground specifically:
   (₹25 estimate) and proceeds once confirmed
 - Unit tests for the new adapters, pricing, budget guard, chunking/retrieval and
   schemas: 41 tests (stubbed `fetch`) — total 137 with the existing suite
+- `npm run test:live` — 9 live API tests passed (Token Factory chat / streaming / JSON schema,
+  Mayura, language ID, EmbeddingGemma 2, Prism, Bulbul → Saaras round trip, Document AI Parse);
+  about ₹2.5 of estimated spend for the whole verification
 
 **Not verified (no access)**
 
 - Sign-up / sign-in against a live Supabase Auth project
 - The authenticated screens rendered with real data (they need a project)
-- One real Sarvam completion — and therefore any live call from the playground
-  (every integration is **BLOCKED** on `SARVAM_API_KEY`)
-- Model behaviour: answer quality, OCR accuracy, transcription accuracy
+- Model quality: answer correctness, OCR accuracy on real scans, WER, retrieval hit-rate —
+  one small live call per API proves the wiring, not the quality
+- Live calls for Extract / Split / Classify, Sarvam-Translate and transliteration
 - The `test:db` suite for this change (no schema change was made)
 - The migrations applied to a live Supabase project (tested on PostgreSQL 16 with
   Supabase-shaped stubs instead)
@@ -358,19 +361,20 @@ https://api.sarvam.ai           header: api-subscription-key
 
 | Product | Model / operation | Status |
 |---|---|---|
-| Token Factory chat | `sarvam-105b` (+ streaming, JSON mode, JSON schema) | Implemented · Mock tested · **Real API: Blocked** (no key) |
-| Saaras v4 | `saaras:v4` 5 output modes | Implemented · Mock tested · Blocked |
-| Bulbul v4 Flash | `bulbul:v4-flash` persona voices | Implemented · Mock tested · Blocked |
-| Document AI | `sarvam-vision-v1` Parse / Extract / Split / Classify + job polling | Implemented · Mock tested · Blocked |
-| Mayura | `mayura:v1` | Implemented · Mock tested · Blocked |
-| Sarvam-Translate | `sarvam-translate:v1` | Implemented · Mock tested · Blocked |
-| Transliteration · Language ID | `/transliterate`, `/text-lid` | Implemented · Mock tested · Blocked |
-| EmbeddingGemma 2 | `embeddinggemma-2` | Implemented · Mock tested · Blocked |
-| Sarvam Prism | `sarvam-prism` | Implemented · Mock tested · Blocked |
+| Token Factory chat | `sarvam-105b` (+ streaming, JSON mode, JSON schema) | Implemented · Mock tested · **Real API tested** |
+| Saaras v4 | `saaras:v4` 5 output modes | Implemented · Mock tested · **Real API tested** (transcribe) |
+| Bulbul v4 Flash | `bulbul:v4-flash` persona voices | Implemented · Mock tested · **Real API tested** |
+| Document AI | `sarvam-vision-v1` Parse / Extract / Split / Classify + job polling | Implemented · Mock tested · **Parse: real API tested**; Extract/Split/Classify: not called live |
+| Mayura | `mayura:v1` | Implemented · Mock tested · **Real API tested** |
+| Sarvam-Translate | `sarvam-translate:v1` | Implemented · Mock tested · live: not called |
+| Transliteration · Language ID | `/transliterate`, `/text-lid` | Implemented · Mock tested · **Language ID: real API tested**; transliteration: not called live |
+| EmbeddingGemma 2 | `embeddinggemma-2` | Implemented · Mock tested · **Real API tested** |
+| Sarvam Prism | `sarvam-prism` | Implemented · Mock tested · **Real API tested** |
 | Instant Voice Cloning · Dubbing · Voice Agents · Content Studio | — | **Planned / not started** |
 
-"Mock tested" = a unit test with a stubbed `fetch`; no live Sarvam call has been made yet.
-The full endpoint list, request shapes and error mapping are in
+"Mock tested" = a unit test with a stubbed `fetch`. "Real API tested" = one small live call per
+integration on 2026-12-25 (`npm run test:live`); results and latencies are in
+`SARVAM_EVALUATION_REPORT.md` §3. The full endpoint list, request shapes and error mapping are in
 `SARVAM_API_INTEGRATIONS.md`.
 
 ### Demo instructions

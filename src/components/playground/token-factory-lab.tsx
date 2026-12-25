@@ -175,6 +175,7 @@ export function TokenFactoryLab() {
                 value={maxTokens}
                 onChange={(event) => setMaxTokens(event.target.value)}
               />
+              <p className="mt-1 text-xs text-slate">sarvam-105b also spends this budget on reasoning — 200+ for a short answer.</p>
             </div>
           </div>
         </div>

@@ -54,6 +54,9 @@ one second of silence for audio. Nothing is sent to Sarvam and nothing is charge
 - 10 pages / 15 MB per document; 32 chunks embedded (the rest is left out of the index and the page
   says so).
 - The revision pack is built from the first four chunks only, to keep the prompt small.
+- Parse was verified against the live API on a 2-page PDF: the result has
+  `documents[].pages[].blocks[]` with `text`, `layout_tag` and `reading_order`, which is exactly what
+  the page reads.
 - Nothing is saved: reload the page and the index and pack are gone. Persisting study packs to
   RECALL (flashcards) needs the Supabase tables and is **planned**, not built.
 - The grounded-answer prompt asks for `[c1]` citations; the model could still cite wrongly, which is

@@ -69,7 +69,10 @@ and uses no session.
 
 ## Known limits
 
-- No live Sarvam call has been made from this repository yet: there is no `SARVAM_API_KEY` in the
-  environment it was built in. See `SARVAM_EVALUATION_REPORT.md`.
+- Every integration has been called once against the live API (2026-12-25) and parsed correctly;
+  the results are in `SARVAM_EVALUATION_REPORT.md` §3. Quality was not benchmarked.
+- `sarvam-105b` runs with reasoning on by default and the reasoning tokens count towards
+  `max_tokens`: with a small budget the answer can be cut off (`finish_reason: "length"`). Keep
+  `max_tokens` at 200+ for short answers, 512 (the default here) or more for explanations.
 - The usage ledger is per server process and in-memory; it resets on restart.
 - The passage index in `/playground/embeddings` and `/study-scanner` lives in browser memory only.
