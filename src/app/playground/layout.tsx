@@ -28,16 +28,31 @@ export default function PlaygroundLayout({ children }: { children: React.ReactNo
           </div>
         </div>
       </header>
-      {!enabled ? (
-        <div className="mx-auto max-w-5xl px-4 pt-4 sm:px-6">
-          <p role="status" className="rounded-2xl bg-apricot-soft px-4 py-3 text-sm leading-relaxed text-[#8a5a3c]">
-            The Sarvam Playground is switched off on this server (<code>SARVAM_ENABLE_PLAYGROUND=false</code>). The pages stay visible,
-            but every API call returns <code>403 PLAYGROUND_DISABLED</code>. Set the variable to <code>true</code> or remove it, then
-            restart the server.
-          </p>
-        </div>
-      ) : null}
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+        {enabled ? (
+          children
+        ) : (
+          <section className="rounded-3xl border border-line bg-surface p-6">
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate/70">Playground disabled</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">The Sarvam Playground is switched off</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate">
+              This server has <code className="rounded bg-ivory px-1.5 py-0.5 text-[11px]">SARVAM_ENABLE_PLAYGROUND=false</code>, so the
+              playground pages and every <code className="rounded bg-ivory px-1.5 py-0.5 text-[11px]">/api/sarvam/*</code> route are
+              closed (each route answers <code className="rounded bg-ivory px-1.5 py-0.5 text-[11px]">403 PLAYGROUND_DISABLED</code>).
+              The rest of the app is unaffected.
+            </p>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate">
+              To turn it back on, set the variable to <code className="rounded bg-ivory px-1.5 py-0.5 text-[11px]">true</code> or
+              remove it, then restart the server. The speech routes used by the ASK tutor stay available either way.
+            </p>
+            <p className="mt-5 text-sm">
+              <Link href="/" className="font-medium text-teal-ink underline underline-offset-2">
+                Back to the app
+              </Link>
+            </p>
+          </section>
+        )}
+      </main>
     </div>
   );
 }

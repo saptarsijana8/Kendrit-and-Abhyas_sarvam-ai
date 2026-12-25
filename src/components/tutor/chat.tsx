@@ -43,6 +43,8 @@ interface Props {
   autoReplyMessageId?: string | null;
   /** BCP-47 code of the conversation language, used for voice input and Listen. */
   speechLanguage?: string;
+  /** False when SARVAM_ENABLE_PLAYGROUND=false: the speech routes are closed, so hide the voice buttons. */
+  voiceEnabled?: boolean;
   strings: ChatStrings;
 }
 
@@ -60,7 +62,7 @@ function errorCopy(code: string, strings: ChatStrings): string {
   return strings.genericError;
 }
 
-export function TutorChat({ conversationId, initialMessages, initialMode, autoReplyMessageId, speechLanguage = "en-IN", strings }: Props) {
+export function TutorChat({ conversationId, initialMessages, initialMode, autoReplyMessageId, speechLanguage = "en-IN", voiceEnabled = true, strings }: Props) {
   const [messages, setMessages] = useState<ChatMessageView[]>(initialMessages);
   const [mode, setMode] = useState<TutorMode>(initialMode);
   const [input, setInput] = useState("");
@@ -169,7 +171,7 @@ export function TutorChat({ conversationId, initialMessages, initialMode, autoRe
           ) : (
             <article key={message.id} className="rounded-3xl border border-line bg-surface p-5 sm:p-6">
               {message.tutor ? (
-                <TutorReply tutor={message.tutor} speechLanguage={speechLanguage} />
+                <TutorReply tutor={message.tutor} speechLanguage={speechLanguage} voiceEnabled={voiceEnabled} />
               ) : (
                 <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{message.content}</p>
               )}
@@ -240,11 +242,15 @@ export function TutorChat({ conversationId, initialMessages, initialMode, autoRe
           }}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <VoiceInputButton
-            languageCode={speechLanguage}
-            disabled={sending}
-            onTranscript={(text) => setInput((previous) => (previous.trim() ? `${previous.trim()} ${text}` : text))}
-          />
+          {voiceEnabled ? (
+            <VoiceInputButton
+              languageCode={speechLanguage}
+              disabled={sending}
+              onTranscript={(text) => setInput((previous) => (previous.trim() ? `${previous.trim()} ${text}` : text))}
+            />
+          ) : (
+            <span />
+          )}
           <Button type="submit" disabled={sending || input.trim().length === 0}>
             {strings.send}
           </Button>
@@ -254,7 +260,7 @@ export function TutorChat({ conversationId, initialMessages, initialMode, autoRe
   );
 }
 
-function TutorReply({ tutor, speechLanguage }: { tutor: TutorOutput; speechLanguage: string }) {
+function TutorReply({ tutor, speechLanguage, voiceEnabled }: { tutor: TutorOutput; speechLanguage: string; voiceEnabled: boolean }) {
   const spokenText = [
     tutor.restatement,
     tutor.concept,
@@ -305,9 +311,11 @@ function TutorReply({ tutor, speechLanguage }: { tutor: TutorOutput; speechLangu
         <p className="text-xs text-slate">Next: {tutor.suggested_next_action}</p>
       ) : null}
 
-      <div className="pt-1">
-        <ListenButton text={spokenText} languageCode={speechLanguage} label="Listen to this answer" />
-      </div>
+      {voiceEnabled ? (
+        <div className="pt-1">
+          <ListenButton text={spokenText} languageCode={speechLanguage} label="Listen to this answer" />
+        </div>
+      ) : null}
     </div>
   );
 }

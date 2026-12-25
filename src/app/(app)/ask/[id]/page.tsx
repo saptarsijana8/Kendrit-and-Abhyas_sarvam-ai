@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth/session";
 import { translatorFor } from "@/lib/i18n/dictionary";
 import { tutorOutputSchema, type TutorOutput } from "@/lib/sarvam/tutor-contract";
 import { toSarvamLanguageCode } from "@/lib/sarvam/catalogue";
+import { isPlaygroundEnabled } from "@/lib/sarvam/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { MessageRow, TutorMode } from "@/lib/types";
 
@@ -106,6 +107,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
           initialMode={initialMode}
           autoReplyMessageId={needsReply}
           speechLanguage={toSarvamLanguageCode(conversation.language ?? "en")}
+          voiceEnabled={isPlaygroundEnabled()}
           strings={{
             placeholder: t("ask_placeholder"),
             send: t("ask_send"),

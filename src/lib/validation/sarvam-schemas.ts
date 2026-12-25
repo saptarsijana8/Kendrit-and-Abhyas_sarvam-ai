@@ -129,7 +129,9 @@ const prismQuestionSchema = z.discriminatedUnion("type", [
 
 export const sarvamDecisionsSchema = z.object({
   state: z.string().trim().min(1, "Add the text to decide on.").max(20000),
-  questions: z.record(z.string().min(1).max(60), prismQuestionSchema),
+  questions: z
+    .record(z.string().min(1).max(60), prismQuestionSchema)
+    .refine((questions) => Object.keys(questions).length > 0, "Ask at least one question."),
   demo: z.boolean().optional().default(false),
   confirmed: z.boolean().optional().default(false),
 });
@@ -206,7 +208,9 @@ export const sarvamEstimateSchema = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("prism"),
     state: z.string().trim().min(1).max(20000),
-    questions: z.record(z.string().min(1).max(60), z.unknown()),
+    questions: z
+      .record(z.string().min(1).max(60), z.unknown())
+      .refine((questions) => Object.keys(questions).length > 0, "Ask at least one question."),
   }),
 ]);
 

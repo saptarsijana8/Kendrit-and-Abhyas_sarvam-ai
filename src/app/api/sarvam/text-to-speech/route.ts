@@ -4,7 +4,7 @@ import { synthesizeSpeech } from "@/lib/sarvam/bulbul";
 import { DEMO_NOTICE, demoSynthesis } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateTtsCostInr } from "@/lib/sarvam/pricing";
-import { guardPaidRequest, guardRateOnly, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { firstSarvamIssue, sarvamTtsSchema } from "@/lib/validation/sarvam-schemas";
 
@@ -16,8 +16,9 @@ export const dynamic = "force-dynamic";
  * Returns base64 audio (wav by default). Audio is not stored on the server.
  */
 export async function POST(request: Request) {
-  // Shared with the student app (Listen button), so the playground flag does not gate it.
-  const guarded = guardRateOnly(request, "speech");
+  // Gated by the playground flag like every other /api/sarvam route. The ASK
+  // tutor hides its Listen button when the flag is off.
+  const guarded = guardPlayground(request, "speech");
   if (guarded) return guarded;
 
   const body = await readJsonBody(request);

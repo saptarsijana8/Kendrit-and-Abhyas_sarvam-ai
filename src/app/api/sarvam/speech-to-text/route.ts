@@ -3,7 +3,7 @@ import { isSarvamKeyConfigured } from "@/lib/sarvam/config";
 import { DEMO_NOTICE, demoTranscript } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateSttCostInr } from "@/lib/sarvam/pricing";
-import { guardPaidRequest, guardRateOnly, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
+import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { STT_ALLOWED_TYPES, STT_MAX_BYTES, transcribeAudio } from "@/lib/sarvam/saaras";
 import type { SttMode } from "@/lib/sarvam/config";
@@ -17,8 +17,9 @@ export const dynamic = "force-dynamic";
  * Fields: file (audio, ≤ 30 s), languageCode, mode, durationSeconds, demo.
  */
 export async function POST(request: Request) {
-  // Shared with the student app (ASK voice input), so the playground flag does not gate it.
-  const guarded = guardRateOnly(request, "speech");
+  // Gated by the playground flag like every other /api/sarvam route. The ASK
+  // tutor hides its Speak button when the flag is off (see ask/[id]/page.tsx).
+  const guarded = guardPlayground(request, "speech");
   if (guarded) return guarded;
 
   let form: FormData;
