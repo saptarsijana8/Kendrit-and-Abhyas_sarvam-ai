@@ -68,7 +68,10 @@ kendrit-abhyas/
 │   │   ├── 0002_security_and_integrity_fixes.sql
 │   │   ├── 0003_storage_policies.sql
 │   │   ├── 0004_atomic_learning_writes.sql   review + quiz submit in one transaction
-│   │   └── 0005_flashcard_review_concurrency.sql   compare-and-swap on every review
+│   │   ├── 0005_flashcard_review_concurrency.sql   compare-and-swap on every review
+│   │   ├── 0006_document_chunks.sql                persistent RAG store (pgvector, RLS)
+│   │   └── 0007_flashcards_study_scanner_source.sql  source_type 'study_scanner'
+
 │   └── seed.sql                       clearly labelled demo content
 ├── scripts/bootstrap-admin.sql        manual first-admin step
 ├── src/
@@ -139,6 +142,8 @@ faked.
    3. `supabase/migrations/0003_storage_policies.sql`
    4. `supabase/migrations/0004_atomic_learning_writes.sql`
    5. `supabase/migrations/0005_flashcard_review_concurrency.sql`
+   6. `supabase/migrations/0006_document_chunks.sql` (needs the `vector` extension)
+   7. `supabase/migrations/0007_flashcards_study_scanner_source.sql`
    6. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
 3. In **Authentication → URL Configuration**, add `http://localhost:3000/auth/callback`
    (and the production equivalent) to the redirect URLs.
@@ -198,7 +203,7 @@ There is no public admin-registration route.
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
 | `npm test` | 84 unit tests (no database, no network) |
-| `npm run test:db` | 70 database tests: RLS, authorization, atomic writes, review concurrency, rate limiter |
+| `npm run test:db` | 80 database tests: RLS, authorization, atomic writes, review concurrency, rate limiter, Study Scanner cards (0007), pgvector ownership (0006) |
 | `npm run verify` | typecheck → lint → unit tests → production build |
 
 ### How the database tests work

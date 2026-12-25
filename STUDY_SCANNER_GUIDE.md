@@ -7,6 +7,18 @@ VOICE / DOCUMENT → DOCUMENT UNDERSTANDING → SEMANTIC RETRIEVAL → AI REASON
                  → MULTILINGUAL TRANSLATION → SPOKEN EXPLANATION
 ```
 
+## After the revision pack
+
+- **Save to RECALL** — writes the pack's flashcards to your own RECALL deck
+  (`source_type = 'study_scanner'`, migration 0007). Needs a signed-in session; cards are due
+  immediately and follow the normal FSRS schedule. Rate-limited like manual card creation.
+- **Generate practice test** — asks Token Factory for N multiple-choice questions (difficulty 1–5)
+  about the extracted text, validates them, stores them as your own draft questions with answer
+  keys, and opens a normal `/practice/{attemptId}` attempt. Grading is the existing server-side
+  `submit_quiz_attempt`; the model never decides the score. A cost estimate is shown first.
+- **Listen** on a RECALL card reads the card aloud with Bulbul; the audio is cached in memory by
+  text + voice, so pressing it twice costs nothing.
+
 ## The steps on the page
 
 | Step | What you do | What happens | API |

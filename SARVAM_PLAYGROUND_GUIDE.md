@@ -20,6 +20,13 @@ response.
 | `/playground/multilingual` | Ask in Hindi → answer → translate to Bengali → listen to both versions side by side | `POST /v2/chat/completions` → `POST /translate` → `POST /text-to-speech` |
 | `/study-scanner` | Upload notes → revision pack → searchable index → translation → audio | all of the above |
 
+## When the playground is switched off
+
+`SARVAM_ENABLE_PLAYGROUND=false` closes the playground and the Study Scanner: the pages show a
+short "switched off" explanation instead of the labs, and every `/api/sarvam/*` route (including
+speech-to-text and text-to-speech) answers `403 PLAYGROUND_DISABLED`. The ASK tutor hides its
+Speak and Listen buttons in that case. The rest of the app is unaffected.
+
 ## Cost estimate before every paid call
 
 Pressing an action button in **Real API mode** first calls `POST /api/sarvam/estimate` (free, no

@@ -89,6 +89,13 @@ through `guardPaidRequest` in `route-kit.ts`):
 The ledger (`usage-meter.ts`) is in-memory per server process, keyed by the IST calendar day. A
 restart resets it — set `SARVAM_DAILY_BUDGET_INR` conservatively if you restart often.
 
+## Duplicate work is not paid for twice
+
+- Bulbul audio is cached in process memory (16 entries, 30 minutes) keyed by text, language,
+  speaker, codec and voice parameters (`src/lib/sarvam/playground/audio-cache.ts`). A repeat
+  "Listen" or the same sentence again returns the stored audio and costs ₹0.
+- Embeddings: the Study Scanner embeds each chunk once and keeps the vectors in memory.
+
 ## What protects the balance
 
 - Demo mode is the default whenever no API key is configured, and demo calls cost nothing.
