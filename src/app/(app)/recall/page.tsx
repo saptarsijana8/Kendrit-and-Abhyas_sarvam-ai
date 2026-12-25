@@ -73,6 +73,7 @@ export default async function RecallPage() {
               done: t("recall_done"),
               nextDue: t("recall_next_due"),
               generic: t("error_generic"),
+              conflict: t("recall_conflict"),
             }}
           />
         </section>

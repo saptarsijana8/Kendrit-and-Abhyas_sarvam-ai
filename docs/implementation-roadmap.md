@@ -41,6 +41,7 @@ font stack is system fonts. `RECOMMENDATION` — self-host Inter later if desire
 | `0001_initial_schema.sql` preserved unchanged | file |
 | `0002_security_and_integrity_fixes.sql` — every Phase 0 finding | file, applied in tests |
 | `0004_atomic_learning_writes.sql` — review + quiz submit in one transaction (hardening pass) | file, 14 tests |
+| `0005_flashcard_review_concurrency.sql` — compare-and-swap on every review (final review) | file, 7 new tests |
 | `0003_storage_policies.sql` | file, applied in tests |
 | `supabase/seed.sql` (demo content, labelled) | file, applied in tests |
 | Profile trigger, role protection, RLS fixes, RPCs, rate limiter, indexes, triggers | 46 tests in `tests/db/` |

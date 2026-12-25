@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { reviewCardAction } from "@/app/(app)/recall/actions";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export interface ReviewStrings {
   done: string;
   nextDue: string;
   generic: string;
+  conflict: string;
 }
 
 const RATINGS: Array<{ value: 1 | 2 | 3 | 4; key: "again" | "hard" | "good" | "easy"; tone: string }> = [
@@ -30,6 +32,7 @@ const RATINGS: Array<{ value: 1 | 2 | 3 | 4; key: "again" | "hard" | "good" | "e
 
 /** One card at a time: reveal, then four simple ratings. */
 export function ReviewSession({ cards, strings }: { cards: ReviewCard[]; strings: ReviewStrings }) {
+  const router = useRouter();
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,6 +49,16 @@ export function ReviewSession({ cards, strings }: { cards: ReviewCard[]; strings
     try {
       const result = await reviewCardAction({ cardId: card.id, rating });
       if (!result.ok) {
+        if (result.conflict) {
+          // The card was reviewed somewhere else in the meantime. Nothing was
+          // saved; reload the due list from the server so the next rating is
+          // calculated from the current FSRS state.
+          setError(result.error ?? strings.conflict);
+          setRevealed(false);
+          setIndex(0);
+          router.refresh();
+          return;
+        }
         setError(result.error ?? strings.generic);
         return;
       }

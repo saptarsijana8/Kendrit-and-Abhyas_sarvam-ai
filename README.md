@@ -57,7 +57,8 @@ kendrit-abhyas/
 │   │   ├── 0001_initial_schema.sql           starter schema (unchanged)
 │   │   ├── 0002_security_and_integrity_fixes.sql
 │   │   ├── 0003_storage_policies.sql
-│   │   └── 0004_atomic_learning_writes.sql   review + quiz submit in one transaction
+│   │   ├── 0004_atomic_learning_writes.sql   review + quiz submit in one transaction
+│   │   └── 0005_flashcard_review_concurrency.sql   compare-and-swap on every review
 │   └── seed.sql                       clearly labelled demo content
 ├── scripts/bootstrap-admin.sql        manual first-admin step
 ├── src/
@@ -91,7 +92,7 @@ kendrit-abhyas/
 │       └── utils/                     join-code, greeting, format, cn
 ├── tests/
 │   ├── unit/                          84 pure-logic tests
-│   └── db/                            60 RLS / authorization / atomic-write tests on PostgreSQL 16
+│   └── db/                            70 RLS / authorization / atomic-write tests on PostgreSQL 16
 ├── .env.example
 └── package.json
 ```
@@ -127,7 +128,8 @@ faked.
    2. `supabase/migrations/0002_security_and_integrity_fixes.sql`
    3. `supabase/migrations/0003_storage_policies.sql`
    4. `supabase/migrations/0004_atomic_learning_writes.sql`
-   5. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
+   5. `supabase/migrations/0005_flashcard_review_concurrency.sql`
+   6. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
 3. In **Authentication → URL Configuration**, add `http://localhost:3000/auth/callback`
    (and the production equivalent) to the redirect URLs.
 4. Copy the three keys from **Project Settings → API** into `.env.local`:
@@ -183,7 +185,7 @@ There is no public admin-registration route.
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
 | `npm test` | 84 unit tests (no database, no network) |
-| `npm run test:db` | 60 database tests: RLS, authorization, atomic writes, rate limiter |
+| `npm run test:db` | 70 database tests: RLS, authorization, atomic writes, review concurrency, rate limiter |
 | `npm run verify` | typecheck → lint → unit tests → production build |
 
 ### How the database tests work
@@ -210,6 +212,9 @@ database is dropped and recreated — never point it at production.
 - The two multi-step writes (a flashcard review, a quiz submission) are single
   PostgreSQL functions — `record_card_review` and `submit_quiz_attempt` — that lock the
   row and commit everything together, so a partial write cannot happen.
+- A review is compare-and-swap: the caller sends the `fsrs_revision` and state it
+  calculated from; the function rejects a stale calculation with `conflict` and writes
+  nothing (migration 0005).
 - Answer keys and explanations live in a separate table that learners cannot read;
   grading happens server-side.
 - Teacher reads that must cross the learner boundary go through narrow
@@ -265,10 +270,11 @@ upload flow starts from a safe base.
 - `npm test` — 84 unit tests (FSRS, mastery, mistakes, recommendations, tutor
   contract, Sarvam adapter with mocked fetch: 401 / empty / timeout / network,
   validation, i18n, join codes, safe redirects, due-date parsing)
-- `npm run test:db` — 60 database tests against PostgreSQL 16 (cross-user isolation,
+- `npm run test:db` — 70 database tests against PostgreSQL 16 (cross-user isolation,
   role escalation, answer-key protection, message role rules, RLS recursion, teacher
   RPC scoping, join-code flow, rate-limit concurrency, storage policies, anon access,
-  and the two atomic write functions with forced-failure rollback tests)
+  the two atomic write functions with forced-failure rollback tests, and the
+  flashcard review compare-and-swap under concurrent callers)
 - `npm run build` — production build, all routes dynamic where they need a session
 - Runtime smoke test of the built server: `/`, `/login`, `/signup` return 200;
   `/home`, `/ask`, `/teacher` redirect to `/login` when signed out; `/api/health` OK

@@ -13,7 +13,7 @@ Each finding has an ID used in `FIXES_AND_IMPROVEMENTS.md`.
 
 | Severity | Count | Fixed in this pass |
 |---|---|---|
-| CRITICAL | 2 | 2 |
+| CRITICAL | 3 | 3 |
 | HIGH | 7 | 7 |
 | MEDIUM | 11 | 9 (2 documented as accepted) |
 | LOW | 7 | 5 (2 accepted, documented) |
@@ -230,3 +230,67 @@ documented in `docs/ai-and-sarvam-integrations.md` context.
 - Sarvam adapter: endpoint, header, model from env, timeout, typed errors — covered by
   seven mocked tests.
 - Secrets: none in the repository; `.env*` ignored; `/api/health` returns booleans only.
+
+
+---
+
+## Final review — flashcard review concurrency (2026-12-25)
+
+### C-3 — The review RPC accepted a state calculated from a snapshot it never compared
+
+`src/app/(app)/recall/actions.ts` reads the card (`fsrs_state`), computes the next
+FSRS state in TypeScript, and sends the **result** to `record_card_review`.
+Migration 0004 locks the card row (`SELECT … FOR UPDATE`), but the function had no
+idea what state the caller had calculated from: it wrote whatever it was given.
+
+Two tabs (or a double tap, or a retry after a slow response) both read revision N,
+both compute from it, and the second call overwrites the card's new state with a
+state computed from the old one. The row lock prevents interleaved writes; it does
+**not** prevent a lost update from a stale calculation.
+
+**Fix (migration 0005):** compare-and-swap.
+
+- `flashcards.fsrs_revision` — a counter, bumped on every successful review.
+- The caller passes both the revision **and** the `fsrs_state` it read.
+- Under the row lock the function compares both with the stored values. If either
+  differs it returns `{ status: 'conflict', revision, due_at }` and writes **nothing**
+  — no state change, no review log, no learning event.
+- On success it returns the new revision.
+- The action returns `{ ok: false, conflict: true }`; the review screen shows a calm
+  message, resets the card, and calls `router.refresh()` so the next rating is
+  calculated from the current state.
+
+**Proof:** `tests/db/atomic-writes.test.ts` — five new tests (stale revision,
+state mismatch at the same revision, two concurrent clients from the same snapshot,
+revision bump, next review from the fresh state).
+
+### Migration compatibility — quiz attempts written before 0004
+
+The pre-0004 `submitAttemptAction` inserted `question_responses` first and only then
+updated `quiz_attempts`. A failure between the two could leave an attempt with saved
+responses and `submitted_at IS NULL`. Such rows are possible.
+
+- **Detection:** `scripts/check-quiz-attempt-consistency.sql` (read only) — three
+  queries: unsubmitted attempts with responses; submitted attempts whose
+  `result_summary` disagrees with the stored responses; submitted attempts with no
+  `quiz_answer` learning event.
+- **Recovery:** `scripts/recover-quiz-attempts.sql` — manual, additive, idempotent,
+  never deletes. It marks the attempt submitted from the responses already stored and
+  inserts the missing event (`recovered: true`). It does **not** recompute
+  `topic_mastery` or `mistake_patterns`; those self-correct on the next practice.
+- **Code path:** `submit_quiz_attempt` now upserts `question_responses`
+  (`ON CONFLICT (attempt_id, question_id) DO UPDATE`), so a learner who simply
+  re-submits a partial attempt completes it without any script.
+- No production data was touched; the recovery file is not run by the application.
+
+**Proof:** `tests/db/quiz-consistency.test.ts` — 3 tests (detection, recovery +
+idempotency, RPC completion of a partial attempt).
+
+### Git readiness
+
+- `tsconfig.tsbuildinfo` and `next-env.d.ts` removed from the working tree; both are
+  ignored (`*.tsbuildinfo`, `next-env.d.ts`). `.gitignore` now ignores every `.env*`
+  except `.env.example`, plus `.vercel` and the test's `.pg-test-uri`.
+- No git remote is configured; nothing was pushed. History: 3 commits preserved,
+  this pass adds a fourth.
+- Secret scan: no key or token in any tracked file (only `.env.example` placeholders).

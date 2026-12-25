@@ -48,19 +48,50 @@ async function makeAttempt(userId: string, questionIds: string[]): Promise<strin
   return res.rows[0]!.id;
 }
 
+/** Call the review RPC with the compare-and-swap arguments. */
+function reviewCall(
+  client: Client,
+  opts: {
+    userId: string;
+    cardId: string;
+    rating: number;
+    expectedRevision: number;
+    expectedState?: unknown;
+    nextState?: unknown;
+    dueAt?: string;
+  },
+) {
+  return client.query<{ result: { status: string; revision?: number } }>(
+    "select public.record_card_review($1, $2, $3::smallint, $4::integer, $5::jsonb, $6::jsonb, $7::timestamptz, '{}'::jsonb, '{}'::jsonb) as result",
+    [
+      opts.userId,
+      opts.cardId,
+      opts.rating,
+      opts.expectedRevision,
+      JSON.stringify(opts.expectedState ?? {}),
+      JSON.stringify(opts.nextState ?? { due: "2026-02-01T00:00:00.000Z", reps: 1 }),
+      opts.dueAt ?? "2026-02-01T00:00:00.000Z",
+    ],
+  );
+}
+
 describe("record_card_review", () => {
   it("writes card state, review log and learning event together", async () => {
     const cardId = await makeCard(student.id);
 
-    const res = await service.query<{ result: { status: string } }>(
-      "select public.record_card_review($1, $2, 3::smallint, $3::jsonb, $4::timestamptz, $5::jsonb, $6::jsonb) as result",
-      [student.id, cardId, JSON.stringify({ due: "2026-02-01T00:00:00.000Z", reps: 1 }), "2026-02-01T00:00:00.000Z", "{}", "{}"],
-    );
+    const res = await reviewCall(service, {
+      userId: student.id,
+      cardId,
+      rating: 3,
+      expectedRevision: 0,
+      nextState: { due: "2026-02-01T00:00:00.000Z", reps: 1 },
+    });
     expect(res.rows[0]!.result.status).toBe("ok");
 
-    const card = await admin.query("select due_at, fsrs_state from public.flashcards where id = $1", [cardId]);
+    const card = await admin.query("select due_at, fsrs_state, fsrs_revision from public.flashcards where id = $1", [cardId]);
     expect(new Date(card.rows[0].due_at).toISOString()).toBe("2026-02-01T00:00:00.000Z");
     expect(card.rows[0].fsrs_state.reps).toBe(1);
+    expect(card.rows[0].fsrs_revision).toBe(1);
 
     const logs = await admin.query("select id from public.review_logs where card_id = $1", [cardId]);
     expect(logs.rows).toHaveLength(1);
@@ -71,10 +102,7 @@ describe("record_card_review", () => {
 
   it("refuses another learner's card and writes nothing", async () => {
     const cardId = await makeCard(student.id);
-    const res = await service.query<{ result: { status: string } }>(
-      "select public.record_card_review($1, $2, 3::smallint, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb) as result",
-      [otherStudent.id, cardId],
-    );
+    const res = await reviewCall(service, { userId: otherStudent.id, cardId, rating: 3, expectedRevision: 0 });
     expect(res.rows[0]!.result.status).toBe("not_found");
 
     const logs = await admin.query("select id from public.review_logs where card_id = $1", [cardId]);
@@ -85,7 +113,17 @@ describe("record_card_review", () => {
     const cardId = await makeCard(student.id);
     const code = await expectError(
       service,
-      "select public.record_card_review($1, $2, 9::smallint, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb)",
+      "select public.record_card_review($1, $2, 9::smallint, 0::integer, '{}'::jsonb, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb)",
+      [student.id, cardId],
+    );
+    expect(code).toBe("22023");
+  });
+
+  it("requires the expected revision and state", async () => {
+    const cardId = await makeCard(student.id);
+    const code = await expectError(
+      service,
+      "select public.record_card_review($1, $2, 3::smallint, null::integer, '{}'::jsonb, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb)",
       [student.id, cardId],
     );
     expect(code).toBe("22023");
@@ -94,17 +132,18 @@ describe("record_card_review", () => {
   it("cannot be executed by a signed-in user", async () => {
     const cardId = await makeCard(student.id);
     const c = await userClient(student.id);
-    const code = await expectError(c, "select public.record_card_review($1, $2, 3::smallint, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb)", [
-      student.id,
-      cardId,
-    ]);
+    const code = await expectError(
+      c,
+      "select public.record_card_review($1, $2, 3::smallint, 0::integer, '{}'::jsonb, '{}'::jsonb, now(), '{}'::jsonb, '{}'::jsonb)",
+      [student.id, cardId],
+    );
     expect(code).toBe("42501");
     await c.end();
   });
 
   it("rolls everything back when the review log write fails mid-function", async () => {
     const cardId = await makeCard(student.id);
-    const before = await admin.query("select due_at from public.flashcards where id = $1", [cardId]);
+    const before = await admin.query("select due_at, fsrs_revision from public.flashcards where id = $1", [cardId]);
 
     await admin.query(`
       create or replace function public.test_fail_review_log() returns trigger language plpgsql as $$
@@ -116,7 +155,7 @@ describe("record_card_review", () => {
     try {
       const code = await expectError(
         service,
-        "select public.record_card_review($1, $2, 3::smallint, $3::jsonb, $4::timestamptz, '{}'::jsonb, '{}'::jsonb)",
+        "select public.record_card_review($1, $2, 3::smallint, 0::integer, '{}'::jsonb, $3::jsonb, $4::timestamptz, '{}'::jsonb, '{}'::jsonb)",
         [student.id, cardId, JSON.stringify({ reps: 5 }), "2030-01-01T00:00:00.000Z"],
       );
       expect(code).toBe("P0001");
@@ -125,12 +164,127 @@ describe("record_card_review", () => {
     }
 
     // Nothing from the failed call survives — not the card update, not the event.
-    const after = await admin.query("select due_at, fsrs_state from public.flashcards where id = $1", [cardId]);
+    const after = await admin.query("select due_at, fsrs_state, fsrs_revision from public.flashcards where id = $1", [cardId]);
     expect(after.rows[0].due_at).toEqual(before.rows[0].due_at);
     expect(after.rows[0].fsrs_state).toEqual({});
+    expect(after.rows[0].fsrs_revision).toBe(before.rows[0].fsrs_revision);
 
     const logs = await admin.query("select id from public.review_logs where card_id = $1", [cardId]);
     expect(logs.rows).toHaveLength(0);
+  });
+});
+
+describe("record_card_review concurrency (C-3)", () => {
+  it("bumps the revision on success and returns the new one", async () => {
+    const cardId = await makeCard(student.id);
+    const res = await reviewCall(service, { userId: student.id, cardId, rating: 3, expectedRevision: 0 });
+    expect(res.rows[0]!.result.status).toBe("ok");
+    expect(res.rows[0]!.result.revision).toBe(1);
+
+    const card = await admin.query("select fsrs_revision from public.flashcards where id = $1", [cardId]);
+    expect(card.rows[0].fsrs_revision).toBe(1);
+  });
+
+  it("rejects a stale revision and writes nothing at all", async () => {
+    const cardId = await makeCard(student.id);
+    const first = await reviewCall(service, { userId: student.id, cardId, rating: 3, expectedRevision: 0 });
+    expect(first.rows[0]!.result.status).toBe("ok");
+
+    // A second caller still holding the pre-review snapshot (revision 0).
+    const stale = await reviewCall(service, {
+      userId: student.id,
+      cardId,
+      rating: 4,
+      expectedRevision: 0,
+      nextState: { due: "2030-01-01T00:00:00.000Z", reps: 99 },
+      dueAt: "2030-01-01T00:00:00.000Z",
+    });
+    expect(stale.rows[0]!.result.status).toBe("conflict");
+
+    const card = await admin.query("select fsrs_state, fsrs_revision, due_at from public.flashcards where id = $1", [cardId]);
+    expect(card.rows[0].fsrs_revision).toBe(1);
+    expect(card.rows[0].fsrs_state.reps).toBe(1); // the stale 99 was not written
+    expect(new Date(card.rows[0].due_at).toISOString()).toBe("2026-02-01T00:00:00.000Z");
+
+    const logs = await admin.query("select id from public.review_logs where card_id = $1", [cardId]);
+    expect(logs.rows).toHaveLength(1); // only the winning review
+    const events = await admin.query("select id from public.learning_events where source_id = $1", [cardId]);
+    expect(events.rows).toHaveLength(1);
+  });
+
+  it("rejects a matching revision whose state does not match (defence in depth)", async () => {
+    const cardId = await makeCard(student.id);
+    const res = await reviewCall(service, {
+      userId: student.id,
+      cardId,
+      rating: 3,
+      expectedRevision: 0,
+      expectedState: { reps: 7 }, // revision is right, the state it came from is not
+    });
+    expect(res.rows[0]!.result.status).toBe("conflict");
+
+    const card = await admin.query("select fsrs_revision, fsrs_state from public.flashcards where id = $1", [cardId]);
+    expect(card.rows[0].fsrs_revision).toBe(0);
+    expect(card.rows[0].fsrs_state).toEqual({});
+    const logs = await admin.query("select id from public.review_logs where card_id = $1", [cardId]);
+    expect(logs.rows).toHaveLength(0);
+  });
+
+  it("two concurrent reviews from the same snapshot: exactly one wins", async () => {
+    const cardId = await makeCard(student.id);
+    const [clientA, clientB] = await Promise.all([serviceClient(), serviceClient()]);
+
+    try {
+      // Both read revision 0 and both calculate from it, as two tabs would.
+      const [resA, resB] = await Promise.all([
+        reviewCall(clientA, { userId: student.id, cardId, rating: 3, expectedRevision: 0 }),
+        reviewCall(clientB, { userId: student.id, cardId, rating: 4, expectedRevision: 0 }),
+      ]);
+
+      const statuses = [resA.rows[0]!.result.status, resB.rows[0]!.result.status].sort();
+      expect(statuses).toEqual(["conflict", "ok"]);
+
+      const card = await admin.query("select fsrs_revision from public.flashcards where id = $1", [cardId]);
+      expect(card.rows[0].fsrs_revision).toBe(1);
+
+      const logs = await admin.query("select rating from public.review_logs where card_id = $1", [cardId]);
+      expect(logs.rows).toHaveLength(1);
+      const winnerRating = resA.rows[0]!.result.status === "ok" ? 3 : 4;
+      expect(logs.rows[0].rating).toBe(winnerRating);
+    } finally {
+      await clientA.end();
+      await clientB.end();
+    }
+  });
+
+  it("accepts the next review when it is calculated from the fresh state", async () => {
+    const cardId = await makeCard(student.id);
+    const stateAfterFirst = { due: "2026-02-01T00:00:00.000Z", reps: 1, stability: 2.3 };
+
+    const first = await reviewCall(service, {
+      userId: student.id,
+      cardId,
+      rating: 3,
+      expectedRevision: 0,
+      nextState: stateAfterFirst,
+      dueAt: "2026-02-01T00:00:00.000Z",
+    });
+    expect(first.rows[0]!.result.status).toBe("ok");
+
+    // Re-read the card, as the action does before the next review.
+    const fresh = await admin.query("select fsrs_revision, fsrs_state from public.flashcards where id = $1", [cardId]);
+    const second = await reviewCall(service, {
+      userId: student.id,
+      cardId,
+      rating: 3,
+      expectedRevision: fresh.rows[0].fsrs_revision,
+      expectedState: fresh.rows[0].fsrs_state,
+      nextState: { due: "2026-02-05T00:00:00.000Z", reps: 2 },
+      dueAt: "2026-02-05T00:00:00.000Z",
+    });
+
+    expect(second.rows[0]!.result.status).toBe("ok");
+    expect(second.rows[0]!.result.revision).toBe(2);
   });
 });
 
@@ -300,6 +454,41 @@ describe("submit_quiz_attempt", () => {
     expect(confidences.at(-1)).toBeGreaterThan(confidences[0]!);
     expect(statuses.at(-1)).toBe("confirmed");
     expect(evidenceCounts.at(-1)).toBeGreaterThan(evidenceCounts[0]!);
+  });
+});
+
+describe("submit_quiz_attempt — compatibility with pre-0004 partial attempts", () => {
+  it("finishes an attempt that was left with responses but never submitted", async () => {
+    const attemptId = await makeAttempt(student.id, [QUESTION_1, QUESTION_2]);
+
+    // The old code could insert responses and then fail before marking the attempt.
+    await service.query(
+      "insert into public.question_responses (attempt_id, question_id, user_id, answer, is_correct) values ($1, $2, $3, '{\"index\":3}'::jsonb, false)",
+      [attemptId, QUESTION_1, student.id],
+    );
+
+    const res = await service.query<{ result: { status: string; total: number; correct: number } }>(
+      "select public.submit_quiz_attempt($1, $2, $3::jsonb, '[]', '[]') as result",
+      [
+        student.id,
+        attemptId,
+        JSON.stringify([
+          { question_id: QUESTION_1, answer_index: 1, is_correct: true, confidence: 4, hints_used: 0, mistake_category: null },
+          { question_id: QUESTION_2, answer_index: 0, is_correct: false, confidence: 2, hints_used: 0, mistake_category: "uncertain_guess" },
+        ]),
+      ],
+    );
+
+    expect(res.rows[0]!.result.status).toBe("submitted");
+    expect(res.rows[0]!.result.total).toBe(2);
+    expect(res.rows[0]!.result.correct).toBe(1);
+
+    const rows = await admin.query("select question_id, is_correct from public.question_responses where attempt_id = $1", [attemptId]);
+    expect(rows.rows).toHaveLength(2); // replaced in place, not duplicated
+    expect(rows.rows.find((r) => r.question_id === QUESTION_1)?.is_correct).toBe(true);
+
+    const attempt = await admin.query("select submitted_at from public.quiz_attempts where id = $1", [attemptId]);
+    expect(attempt.rows[0].submitted_at).not.toBeNull();
   });
 });
 

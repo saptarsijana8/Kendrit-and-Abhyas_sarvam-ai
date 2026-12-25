@@ -76,6 +76,7 @@ export const en = {
   recall_done: "That is today's review finished.",
   recall_next_due: "Next review",
   recall_explainer: "Review timing is personal to you and adjusts after every answer.",
+  recall_conflict: "This card was just reviewed somewhere else. We have refreshed your list — please try again.",
 
   practice_title: "Practice",
   practice_start: "Start practice",
@@ -200,6 +201,7 @@ const hi: Partial<Dictionary> = {
   recall_done: "आज का दोहराव पूरा हुआ।",
   recall_next_due: "अगला दोहराव",
   recall_explainer: "दोहराव का समय आपके लिए अलग होता है और हर उत्तर के साथ बदलता है।",
+  recall_conflict: "यह कार्ड अभी कहीं और दोहराया गया है। हमने आपकी सूची ताज़ा कर दी है — कृपया फिर कोशिश करें।",
 
   practice_title: "अभ्यास",
   practice_start: "अभ्यास शुरू करें",
@@ -321,6 +323,7 @@ const bn: Partial<Dictionary> = {
   recall_done: "আজকের পুনরাবৃত্তি শেষ।",
   recall_next_due: "পরের পুনরাবৃত্তি",
   recall_explainer: "পুনরাবৃত্তির সময় আপনার জন্য আলাদা এবং প্রতি উত্তরে বদলায়।",
+  recall_conflict: "এই কার্ডটি এইমাত্র অন্য কোথাও পুনরাবৃত্ত হয়েছে। আমরা আপনার তালিকা হালনাগাদ করেছি — আবার চেষ্টা করুন।",
 
   practice_title: "অভ্যাস",
   practice_start: "অভ্যাস শুরু করুন",
@@ -442,6 +445,7 @@ const ta: Partial<Dictionary> = {
   recall_done: "இன்றைய மீள்பார்வை முடிந்தது.",
   recall_next_due: "அடுத்த மீள்பார்வை",
   recall_explainer: "மீள்பார்வை நேரம் உங்களுக்கு மட்டுமானது; ஒவ்வொரு பதிலுக்கும் மாறும்.",
+  recall_conflict: "இந்த அட்டை சற்று முன் வேறு இடத்தில் மீள்பார்வை செய்யப்பட்டது. உங்கள் பட்டியலைப் புதுப்பித்துள்ளோம் — மீண்டும் முயலுங்கள்.",
 
   practice_title: "பயிற்சி",
   practice_start: "பயிற்சியைத் தொடங்கு",

@@ -16,7 +16,7 @@ All commands below were run in this environment, on the code in branch `hardenin
 | `npm run typecheck` (`tsc --noEmit`) | `PASS` | 0 errors, strict mode |
 | `npm run lint` (`eslint .`) | `PASS` | 0 errors, 0 warnings |
 | `npm run test:unit` | `PASS` | **84 tests** in 8 files |
-| `npm run test:db` | `PASS` | **60 tests** in 3 files, PostgreSQL 16.2 |
+| `npm run test:db` | `PASS` | **70 tests** in 4 files, PostgreSQL 16.2 |
 | `npm run build` | `PASS` | Next.js 16.5.3 production build; 22 routes |
 | Runtime smoke test of the built server | `PASS` | see §4 |
 | Headless Chromium screenshots | `PASS` | `/login`, `/forgot-password` at 390×844 |
@@ -34,13 +34,14 @@ All commands below were run in this environment, on the code in branch `hardenin
 | `i18n-and-validation.test.ts` | 15 | dictionary completeness, input validation, join-code generation |
 | `hardening.test.ts` | **19** | `safeNextPath`, `getAppUrl`, due date parsing, empty topic id, join-code spaces, reset schema |
 
-### Database tests — 60 (was 46, +14)
+### Database tests — 70 (was 60 before the final review)
 
 | File | Tests | Covers |
 |---|---|---|
-| `smoke.test.ts` | 3 | migrations 0001–0004 + seed apply; RLS enabled; signup trigger |
+| `smoke.test.ts` | 3 | migrations 0001–0005 + seed apply; RLS enabled; signup trigger |
 | `rls.test.ts` | 43 | isolation, role escalation, answer keys, message roles, recursion, teacher RPCs, assignments, reports, rate limiter, anon, storage |
-| `atomic-writes.test.ts` | **14** | `record_card_review` and `submit_quiz_attempt`: happy path, ownership, idempotency, invalid input, `authenticated` denied, **forced mid-function failure rolls back**, confidence growth over three attempts, SQL↔TypeScript rule parity |
+| `atomic-writes.test.ts` | **21** | `record_card_review` (atomic, ownership, rollback, **compare-and-swap / concurrency**) and `submit_quiz_attempt` (atomic, idempotent, ownership, rollback, partial-attempt upsert, confidence growth, SQL↔TypeScript rule parity) |
+| `quiz-consistency.test.ts` | **3** | detection + recovery of pre-0004 partial quiz attempts; idempotent recovery; RPC completion |
 
 These run against a real PostgreSQL 16 with Supabase-shaped stubs
 (`tests/db/supabase-stubs.sql`). They are integration tests of the SQL, not of a live
@@ -62,6 +63,10 @@ Supabase project.
 | H-3 assignment without topic | `hardening.test.ts` › "startPractice — assignment without a topic" (3) |
 | M-1 join code spaces | `hardening.test.ts` › "join code normalisation" (2) |
 | M-6 index / rule parity | `atomic-writes.test.ts` › "the SQL helper and the TypeScript rule agree" |
+| **C-3 stale review** | `atomic-writes.test.ts` › "rejects a stale revision and writes nothing at all" — a second caller holding revision 0 cannot overwrite revision 1 (state, due date, log and event all unchanged) |
+| **C-3 state mismatch** | › "rejects a matching revision whose state does not match (defence in depth)" |
+| **C-3 concurrent reviews** | › "two concurrent reviews from the same snapshot: exactly one wins" — two PostgreSQL sessions, same snapshot, result `['conflict', 'ok']`, one review log, revision 1 |
+| **C-3 fresh review** | › "accepts the next review when it is calculated from the fresh state" — revision 2 succeeds |
 
 The fixes that are UI behaviour (H-4 reset pages, H-5 intention state, H-6 onboarding
 state, H-7 boundaries and skeletons) are verified by typecheck, lint, build and the
@@ -149,3 +154,38 @@ npm install
 npm run verify      # typecheck → lint → unit tests → production build
 npm run test:db     # needs `pip install pgserver` or DATABASE_URL
 ```
+
+
+---
+
+## 7. Final review run (2026-12-25, after migration 0005)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | `PASS` — 0 errors |
+| `npm run lint` | `PASS` — 0 errors, 0 warnings |
+| `npm run test:unit` | `PASS` — 84 tests |
+| `npm run test:db` | `PASS` — 70 tests (21 atomic-write, 43 RLS, 3 smoke, 3 quiz-consistency) |
+| `npm run build` | `PASS` — production build |
+
+### How the concurrency fix is proven
+
+The concurrency tests use **two separate PostgreSQL connections** (`serviceClient()`
+× 2) issuing `record_card_review` in `Promise.all` with the same expected revision 0.
+The database serialises them on the row lock; the first commits revision 1, the second
+compares its stale revision and returns `conflict`. The test asserts:
+
+- exactly one call returned `ok`, one returned `conflict`;
+- `flashcards.fsrs_revision` is 1 (not 2);
+- exactly one `review_logs` row exists, and its rating is the winner's;
+- the stored state is the winner's (the loser's state was not written).
+
+A second test drives the same path sequentially: review from revision 0 → ok; a stale
+call with revision 0 → conflict, card unchanged; a review that re-reads revision 1 →
+ok, revision 2. This is the behaviour the UI depends on after `router.refresh()`.
+
+### Not exercised
+
+- The UI path (conflict message + reload) is covered by typecheck, lint and build only —
+  a live browser session with a Supabase project is still `BLOCKED`.
+- The recovery script was run against the test database only, not a production one.

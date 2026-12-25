@@ -71,13 +71,24 @@ export interface ReviewResult {
   dueAt?: string;
   nextReview?: string;
   error?: string;
+  /**
+   * True when the card changed between reading it and saving the review
+   * (another tab, a double tap). Nothing was written; the UI reloads the card.
+   */
+  conflict?: boolean;
 }
 
 /**
  * Grade one card. Ownership is checked against the signed-in user; the FSRS
  * state, the review log and the learning event are written together inside one
  * database function (`record_card_review`), which locks the card row first.
- * A partial write or a lost update is therefore impossible (audit finding C-1).
+ * A partial write is therefore impossible (audit finding C-1).
+ *
+ * Concurrency (finding C-3): the card is read with its `fsrs_revision`, the
+ * next state is computed from that snapshot, and both the revision and the
+ * state we read are passed back. The database compares them under the row lock
+ * and returns `conflict` instead of writing if anything changed meanwhile —
+ * so a stale calculation can never overwrite a newer FSRS state.
  */
 export async function reviewCardAction(input: { cardId: string; rating: number }): Promise<ReviewResult> {
   const parsed = reviewSchema.safeParse(input);
@@ -95,7 +106,7 @@ export async function reviewCardAction(input: { cardId: string; rating: number }
 
   const { data: card } = await admin
     .from("flashcards")
-    .select("id, user_id, fsrs_state, due_at, suspended")
+    .select("id, user_id, fsrs_state, due_at, suspended, fsrs_revision")
     .eq("id", parsed.data.cardId)
     .eq("user_id", session.userId)
     .maybeSingle();
@@ -103,12 +114,16 @@ export async function reviewCardAction(input: { cardId: string; rating: number }
   if (!card) return { ok: false, error: "Card not found." };
 
   const now = new Date();
+  // Compute from the snapshot we read. If the card moves on before the write
+  // lands, the database rejects this calculation (see the RPC).
   const { card: nextCard, log } = applyReview(card.fsrs_state, parsed.data.rating as ReviewRating, now);
 
   const { data, error } = await admin.rpc("record_card_review", {
     p_user_id: session.userId,
     p_card_id: card.id,
     p_rating: parsed.data.rating,
+    p_expected_revision: card.fsrs_revision as number,
+    p_expected_state: card.fsrs_state,
     p_fsrs_state: serializeCardState(nextCard),
     p_due_at: nextCard.due.toISOString(),
     p_scheduler_result: log,
@@ -123,6 +138,17 @@ export async function reviewCardAction(input: { cardId: string; rating: number }
   if (error) return { ok: false, error: "Could not save your review. Please try again." };
 
   const status = (data as { status?: string } | null)?.status;
+
+  if (status === "conflict") {
+    // Nothing was written. The card was reviewed somewhere else in the
+    // meantime — the learner's list is reloaded with the current state.
+    return {
+      ok: false,
+      conflict: true,
+      error: "This card was just reviewed somewhere else. We have refreshed your list — please try again.",
+    };
+  }
+
   if (status === "not_found") return { ok: false, error: "Card not found." };
   if (status !== "ok") return { ok: false, error: "Could not save your review. Please try again." };
 

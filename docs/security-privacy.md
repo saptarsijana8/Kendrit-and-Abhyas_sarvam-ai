@@ -98,6 +98,12 @@ write behind. They are now single `SECURITY DEFINER` functions, callable by
 A mid-function failure rolls everything back; two database tests prove it by forcing
 an error with a temporary trigger.
 
+`record_card_review` also uses **optimistic concurrency** (migration 0005): the caller
+passes the `fsrs_revision` and the `fsrs_state` it calculated from; the function
+compares both under the row lock and returns `conflict` — writing nothing — when they
+no longer match. A stale calculation from another tab can therefore never overwrite a
+newer FSRS state.
+
 ### 3.2 Answer keys and explanations (finding S5)
 
 - `questions.explanation` was moved to `question_answer_keys.explanation` and the
