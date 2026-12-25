@@ -7,7 +7,6 @@ DATABASE_URL is not set.
 """
 import sys
 import tempfile
-import time
 
 import pgserver
 
@@ -17,9 +16,8 @@ def main() -> None:
     server = pgserver.get_server(data_dir)
     print("URI=" + server.get_uri(), flush=True)
     try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
+        sys.stdin.read()
+    finally:
         server.cleanup()
 
 

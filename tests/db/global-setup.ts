@@ -8,8 +8,9 @@ const URI_FILE = path.resolve(__dirname, "../../.pg-test-uri");
 
 function startEmbeddedPostgres(dataDir: string): Promise<{ child: ChildProcess; uri: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn("python3", [path.resolve(__dirname, "embedded-postgres.py"), dataDir], {
-      stdio: ["ignore", "pipe", "pipe"],
+    const python = process.env.PYTHON || "python3";
+    const child = spawn(python, [path.resolve(__dirname, "embedded-postgres.py"), dataDir], {
+      stdio: ["pipe", "pipe", "pipe"],
     });
     let buffer = "";
     const timer = setTimeout(() => {
@@ -17,6 +18,10 @@ function startEmbeddedPostgres(dataDir: string): Promise<{ child: ChildProcess; 
       reject(new Error("embedded postgres did not start within 120s"));
     }, 120_000);
 
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.stdout?.on("data", (chunk: Buffer) => {
       buffer += chunk.toString();
       const match = buffer.match(/^URI=(.+)$/m);
@@ -53,7 +58,16 @@ export default async function setup(): Promise<() => Promise<void>> {
 
   return async () => {
     rmSync(URI_FILE, { force: true });
-    if (child) child.kill("SIGTERM");
+    if (child && child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("exit", (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`embedded postgres exited during shutdown with code ${code}`));
+        });
+        child.stdin?.end();
+      });
+    }
     if (dataDir) rmSync(dataDir, { recursive: true, force: true });
   };
 }

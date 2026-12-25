@@ -117,8 +117,8 @@ kendrit-abhyas/
 - Node.js 20.19+ (tested on 20.20.2), npm 10
 - A Supabase project (free tier is enough)
 - For the AI tutor: a Sarvam API key with Token Factory access
-- For the database tests: `pip install pgserver` (embedded PostgreSQL 16), or a
-  PostgreSQL 16+ database you control via `DATABASE_URL`
+- For the database tests: CPython 3.9–3.12 with `pgserver` installed (embedded
+  PostgreSQL 16), or a PostgreSQL 16+ database you control via `DATABASE_URL`
 
 ---
 
@@ -209,11 +209,15 @@ There is no public admin-registration route.
 ### How the database tests work
 
 `npm run test:db` starts an **embedded PostgreSQL 16** (`tests/db/embedded-postgres.py`,
-needs `pip install pgserver`), creates a fresh `kendrit_test` database, installs small
+needs `pgserver` installed in CPython 3.9–3.12), creates a fresh `kendrit_test` database, installs small
 Supabase stand-ins (`tests/db/supabase-stubs.sql`: the `auth` and `storage` schemas,
 `auth.uid()`, the `anon` / `authenticated` / `service_role` roles and default
 privileges), applies 0001 → 0002 → 0003 → seed, then runs every test as a real
 `authenticated` user, an `anon` visitor or `service_role`.
+
+Install the test server with `py -3.11 -m pip install pgserver`. If that Python
+isn't the `python3` on your `PATH`, set `PYTHON` to its executable path before
+running `npm run test:db`.
 
 Set `DATABASE_URL` to run the same tests against your own PostgreSQL instead. The
 database is dropped and recreated — never point it at production.
