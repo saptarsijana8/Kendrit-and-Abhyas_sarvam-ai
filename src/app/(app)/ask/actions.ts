@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth/session";
+import { logEvent } from "@/lib/log";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { tutorOutputSchema, type TutorOutput } from "@/lib/sarvam/tutor-contract";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -27,6 +29,13 @@ export async function createConversationAction(_prev: AskState, formData: FormDa
   const session = await requireSession();
   const admin = createSupabaseAdminClient();
 
+  try {
+    const allowed = await consumeRateLimit(admin, "createConversation", session.userId);
+    if (!allowed) return { error: "You have started a lot of conversations in the last hour. Take a short pause and try again soon." };
+  } catch {
+    return { error: "The tutor is temporarily unavailable. Please try again shortly." };
+  }
+
   const { data: conversation, error } = await admin
     .from("conversations")
     .insert({
@@ -47,7 +56,13 @@ export async function createConversationAction(_prev: AskState, formData: FormDa
     content: parsed.data.firstMessage,
     metadata: { mode: parsed.data.mode },
   });
-  if (messageError) return { error: "Could not save your question. Please try again." };
+
+  if (messageError) {
+    // Compensate: never leave an empty conversation behind (audit finding M-2).
+    await admin.from("conversations").delete().eq("id", conversation.id).eq("user_id", session.userId);
+    logEvent("conversation.create_failed", { reason: "message_insert_failed" });
+    return { error: "Could not save your question. Please try again." };
+  }
 
   redirect(`/ask/${conversation.id}`);
 }

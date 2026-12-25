@@ -69,10 +69,14 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const last = messages[messages.length - 1];
   const needsReply = last?.role === "user" ? last.id : null;
 
-  // Mode of the most recent user message becomes the default for the composer.
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  const lastModeRow = (messageRows ?? []).find((m) => m.id === lastUser?.id) as MessageRow | undefined;
-  const initialMode = ((lastModeRow?.metadata as { mode?: string } | undefined)?.mode ?? "hint") as TutorMode;
+  // Mode of the most recent user message becomes the default for the composer
+  // (one reverse pass over the stored rows).
+  let initialMode: TutorMode = "hint";
+  for (const row of [...((messageRows ?? []) as MessageRow[])].reverse()) {
+    if (row.role !== "user") continue;
+    initialMode = (((row.metadata as { mode?: string } | undefined)?.mode ?? "hint") as TutorMode);
+    break;
+  }
 
   return (
     <div className="mx-auto max-w-3xl">

@@ -1,6 +1,8 @@
-import { setIntentionAction } from "@/app/(app)/home/actions";
+"use client";
+
+import { useActionState } from "react";
+import { setIntentionAction, type IntentionState } from "@/app/(app)/home/actions";
 import { SubmitButton } from "@/components/ui/submit-button";
-import type { Dictionary } from "@/lib/i18n/dictionary";
 import type { DailyIntention } from "@/lib/types";
 
 const OPTIONS: Array<{ value: DailyIntention; label: string }> = [
@@ -10,12 +12,22 @@ const OPTIONS: Array<{ value: DailyIntention; label: string }> = [
   { value: "five_cards", label: "Five cards" },
 ];
 
+export interface IntentionLabels {
+  save: string;
+  saving: string;
+  saved: string;
+}
+
+const initialState: IntentionState = {};
+
 /** Choose one small goal for today. There is no penalty for not finishing it. */
-export function DailyIntentionPicker({ current, t }: { current: DailyIntention | null; t: (key: keyof Dictionary) => string }) {
+export function DailyIntentionPicker({ current, labels }: { current: DailyIntention | null; labels: IntentionLabels }) {
+  const [state, action] = useActionState(setIntentionAction, initialState);
+
   return (
-    <form action={setIntentionAction} className="space-y-4">
+    <form action={action} className="space-y-4">
       <fieldset>
-        <legend className="sr-only">{t("intention_title")}</legend>
+        <legend className="sr-only">Daily intention</legend>
         <div className="flex flex-wrap gap-2">
           {OPTIONS.map((option) => (
             <label key={option.value} className="cursor-pointer">
@@ -33,8 +45,20 @@ export function DailyIntentionPicker({ current, t }: { current: DailyIntention |
           ))}
         </div>
       </fieldset>
-      <SubmitButton variant="secondary" size="sm" pendingLabel={t("saving")}>
-        {t("save")}
+
+      {state.error ? (
+        <p role="alert" className="text-sm text-[#9a4b3a]">
+          {state.error}
+        </p>
+      ) : null}
+      {state.saved ? (
+        <p role="status" className="text-sm text-teal-ink">
+          {labels.saved}
+        </p>
+      ) : null}
+
+      <SubmitButton variant="secondary" size="sm" pendingLabel={labels.saving}>
+        {labels.save}
       </SubmitButton>
     </form>
   );

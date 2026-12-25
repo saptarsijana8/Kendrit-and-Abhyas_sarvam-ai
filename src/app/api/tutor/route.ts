@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isSarvamConfigured } from "@/lib/env";
 import { loadLearnerSnapshot, summariseRecentLearning } from "@/lib/learning/learner-context";
+import { logEvent } from "@/lib/log";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { createChatCompletion, SarvamError, type ChatMessage } from "@/lib/sarvam/token-factory";
 import { validateTutorOutput } from "@/lib/sarvam/tutor-contract";
@@ -171,6 +172,7 @@ export async function POST(request: Request) {
 
   // 11. Validate the structured reply; retry once with a correction, then stop.
   let validation = validateTutorOutput(completion.content, mode as TutorMode);
+  let retried = false;
 
   if (!validation.ok) {
     try {
@@ -191,6 +193,7 @@ export async function POST(request: Request) {
       if (secondValidation.ok) {
         validation = secondValidation;
         completion = retry;
+        retried = true;
       }
     } catch {
       // fall through to the safe failure below
@@ -198,13 +201,22 @@ export async function POST(request: Request) {
   }
 
   if (!validation.ok) {
-    return fail("AI_INVALID_RESPONSE", 502, validation.reason);
+    logEvent("tutor.completion", {
+      outcome: "invalid_response",
+      model: completion.model,
+      mode,
+      latency_ms: completion.latencyMs,
+      prompt_tokens: completion.usage.promptTokens,
+      completion_tokens: completion.usage.completionTokens,
+      retried,
+    });
+    return fail("AI_INVALID_RESPONSE", 502);
   }
 
   const tutor = validation.value;
 
   // 12. Store the assistant message with its structured payload.
-  const { data: assistantMessage } = await admin
+  const { data: assistantMessage, error: assistantError } = await admin
     .from("messages")
     .insert({
       conversation_id: conversationId,
@@ -222,8 +234,13 @@ export async function POST(request: Request) {
     .select("id, created_at")
     .single();
 
+  if (assistantError) {
+    // The learner still gets the reply; only the stored copy is missing.
+    logEvent("tutor.store_failed", { reason: assistantError.code ?? "unknown" });
+  }
+
   // 13. Observed learning event (the evidence the companion reads).
-  await admin.from("learning_events").insert({
+  const { error: eventError } = await admin.from("learning_events").insert({
     user_id: user.id,
     event_type: "tutor_question",
     topic_id: conversation.topic_id ?? null,
@@ -236,13 +253,29 @@ export async function POST(request: Request) {
       completion_tokens: completion.usage.completionTokens,
     },
   });
+  if (eventError) logEvent("tutor.event_failed", { reason: eventError.code ?? "unknown" });
 
   // Give a new conversation a readable title and bump its updated_at.
-  await admin
+  const { error: titleError } = await admin
     .from("conversations")
     .update({ title: conversation.title ?? truncate(message, 60), updated_at: new Date().toISOString() })
     .eq("id", conversationId)
     .eq("user_id", user.id);
+  if (titleError) logEvent("tutor.title_failed", { reason: titleError.code ?? "unknown" });
+
+  // One line per completion: provider, model, latency and token usage only.
+  // No message content, no user id (docs/architecture.md §10).
+  logEvent("tutor.completion", {
+    outcome: "ok",
+    provider: "sarvam",
+    model: completion.model,
+    mode,
+    latency_ms: completion.latencyMs,
+    prompt_tokens: completion.usage.promptTokens,
+    completion_tokens: completion.usage.completionTokens,
+    finish_reason: completion.finishReason,
+    retried,
+  });
 
   return NextResponse.json({
     userMessage: { id: userMessage.id, createdAt: userMessage.created_at },

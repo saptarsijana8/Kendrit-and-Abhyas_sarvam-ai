@@ -54,3 +54,16 @@ export function getSarvamConfig(): SarvamConfig | null {
 export function isSarvamConfigured(): boolean {
   return getSarvamConfig() !== null;
 }
+
+/**
+ * The public URL of this application, used for links we put in emails
+ * (email confirmation, password reset). Read from configuration — never from
+ * a request header, which the client controls.
+ */
+export function getAppUrl(): string | null {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!raw) return null;
+  const parsed = z.url().safeParse(raw);
+  if (!parsed.success) return null;
+  return parsed.data.replace(/\/+$/, "");
+}

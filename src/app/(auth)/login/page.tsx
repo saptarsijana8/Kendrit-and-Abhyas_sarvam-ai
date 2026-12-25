@@ -22,7 +22,14 @@ export default function LoginPage() {
           <Input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" />
         </div>
         <div>
-          <Label htmlFor="password">Password</Label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <Label htmlFor="password" className="mb-0">
+              Password
+            </Label>
+            <Link href="/forgot-password" className="text-xs font-medium text-teal-ink underline-offset-4 hover:underline">
+              Forgot password?
+            </Link>
+          </div>
           <Input id="password" name="password" type="password" autoComplete="current-password" required />
         </div>
 

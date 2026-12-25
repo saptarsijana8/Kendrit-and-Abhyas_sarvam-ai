@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth/session";
 import { applyReview, describeNextReview, serializeCardState, type ReviewRating } from "@/lib/learning/fsrs";
 import { refreshRecommendation } from "@/lib/learning/persist-recommendation";
+import { logEvent } from "@/lib/log";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { flashcardSchema, firstIssue, reviewSchema } from "@/lib/validation/schemas";
@@ -25,6 +26,13 @@ export async function createFlashcardAction(_prev: CreateCardState, formData: Fo
   const session = await requireSession();
   const admin = createSupabaseAdminClient();
 
+  try {
+    const allowed = await consumeRateLimit(admin, "createCard", session.userId);
+    if (!allowed) return { error: "You have added a lot of cards in the last hour. Take a short pause and try again soon." };
+  } catch {
+    return { error: "Cards are temporarily unavailable. Please try again shortly." };
+  }
+
   const now = new Date();
   const { data: card, error } = await admin
     .from("flashcards")
@@ -42,13 +50,14 @@ export async function createFlashcardAction(_prev: CreateCardState, formData: Fo
 
   if (error || !card) return { error: "Could not save the card. Please try again." };
 
-  await admin.from("learning_events").insert({
+  const { error: eventError } = await admin.from("learning_events").insert({
     user_id: session.userId,
     event_type: "card_created",
     topic_id: parsed.data.topicId ?? null,
     source_id: card.id,
     observed_data: { source: "personal" },
   });
+  if (eventError) logEvent("card.create_event_failed", { reason: eventError.code ?? "unknown" });
 
   await refreshRecommendation(admin, session.userId);
 
@@ -66,7 +75,9 @@ export interface ReviewResult {
 
 /**
  * Grade one card. Ownership is checked against the signed-in user; the FSRS
- * state and the review log are written by the server, never by the client.
+ * state, the review log and the learning event are written together inside one
+ * database function (`record_card_review`), which locks the card row first.
+ * A partial write or a lost update is therefore impossible (audit finding C-1).
  */
 export async function reviewCardAction(input: { cardId: string; rating: number }): Promise<ReviewResult> {
   const parsed = reviewSchema.safeParse(input);
@@ -94,33 +105,26 @@ export async function reviewCardAction(input: { cardId: string; rating: number }
   const now = new Date();
   const { card: nextCard, log } = applyReview(card.fsrs_state, parsed.data.rating as ReviewRating, now);
 
-  const { error: updateError } = await admin
-    .from("flashcards")
-    .update({ fsrs_state: serializeCardState(nextCard), due_at: nextCard.due.toISOString() })
-    .eq("id", card.id)
-    .eq("user_id", session.userId);
-
-  if (updateError) return { ok: false, error: "Could not save your review. Please try again." };
-
-  await admin.from("review_logs").insert({
-    card_id: card.id,
-    user_id: session.userId,
-    rating: parsed.data.rating,
-    reviewed_at: now.toISOString(),
-    scheduler_result: log,
-  });
-
-  await admin.from("learning_events").insert({
-    user_id: session.userId,
-    event_type: "flashcard_review",
-    source_id: card.id,
-    observed_data: {
+  const { data, error } = await admin.rpc("record_card_review", {
+    p_user_id: session.userId,
+    p_card_id: card.id,
+    p_rating: parsed.data.rating,
+    p_fsrs_state: serializeCardState(nextCard),
+    p_due_at: nextCard.due.toISOString(),
+    p_scheduler_result: log,
+    p_observed_data: {
       card_id: card.id,
       rating: parsed.data.rating,
       scheduled_days: nextCard.scheduled_days,
       state: nextCard.state,
     },
   });
+
+  if (error) return { ok: false, error: "Could not save your review. Please try again." };
+
+  const status = (data as { status?: string } | null)?.status;
+  if (status === "not_found") return { ok: false, error: "Card not found." };
+  if (status !== "ok") return { ok: false, error: "Could not save your review. Please try again." };
 
   await refreshRecommendation(admin, session.userId);
 

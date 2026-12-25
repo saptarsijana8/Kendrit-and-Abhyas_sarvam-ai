@@ -90,6 +90,11 @@ Each wrong answer updates one `mistake_patterns` row for (learner, topic, catego
 UI shows "Guess · based on 3 answers · confidence 80%". An inference is never shown as
 a fact.
 
+The rule now also exists in SQL (`public.mistake_confidence(n)` and
+`public.mistake_status(n)`, migration 0004) because `submit_quiz_attempt` updates the
+pattern inside the transaction. A database test asserts the two implementations agree
+for 1–8 observations, so the rule cannot drift silently.
+
 `RECOMMENDATION` — a pattern is only considered "noticed" for the next-step engine at
 confidence ≥ 0.6 (two observations or more).
 

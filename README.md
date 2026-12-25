@@ -22,6 +22,7 @@ spaced repetition, Zod for validation and Sarvam Token Factory as the LLM.
 | **Companion** | The dashboard shows one next small step with an honest reason taken from your own history; `/journey` shows what you have done, what has been *noticed* (labelled as a guess, with confidence), your confirmed preferences and past suggestions. |
 | **Home** | Greeting, a daily note, "continue learning", a gentle review reminder, a quiet 7-dot weekly rhythm, a daily intention and a focus timer. No ranks, no percentages, no streak warnings. |
 | **Languages** | English, हिन्दी, বাংলা, தமிழ் for the interface and for tutor replies (per-conversation). |
+| **Account** | Sign up, sign in, sign out, and password reset (email link → new password). |
 
 Design follows `docs/ui-ux-guidelines.md`: warm ivory, deep navy, muted teal, subtle
 lavender and apricot, generous whitespace, restrained motion, WCAG AA contrast.
@@ -39,6 +40,10 @@ Everything in `docs/` is the source of truth:
 | `docs/security-privacy.md` | what the app actually enforces, the access model, what is not verified |
 | `docs/content-and-evaluation.md` | scoring, mastery, mistake analysis, FSRS and recommendation rules |
 | `docs/implementation-roadmap.md` | what is done, what is partial, what is blocked |
+| `AUDIT_REPORT.md` | the hardening audit: findings C-1 … I-5 with severity |
+| `SECURITY_AUDIT.md` | the security posture after the hardening pass, and remaining risks |
+| `FIXES_AND_IMPROVEMENTS.md` | each finding → the fix → the file → the test |
+| `TESTING_REPORT.md` | every command run, with PASS / FAIL / BLOCKED / NOT RUN |
 
 ---
 
@@ -51,7 +56,8 @@ kendrit-abhyas/
 │   ├── migrations/
 │   │   ├── 0001_initial_schema.sql           starter schema (unchanged)
 │   │   ├── 0002_security_and_integrity_fixes.sql
-│   │   └── 0003_storage_policies.sql
+│   │   ├── 0003_storage_policies.sql
+│   │   └── 0004_atomic_learning_writes.sql   review + quiz submit in one transaction
 │   └── seed.sql                       clearly labelled demo content
 ├── scripts/bootstrap-admin.sql        manual first-admin step
 ├── src/
@@ -84,8 +90,8 @@ kendrit-abhyas/
 │       ├── i18n/dictionary.ts         en / hi / bn / ta
 │       └── utils/                     join-code, greeting, format, cn
 ├── tests/
-│   ├── unit/                          65 pure-logic tests
-│   └── db/                            46 RLS/authorization tests against PostgreSQL 16
+│   ├── unit/                          84 pure-logic tests
+│   └── db/                            60 RLS / authorization / atomic-write tests on PostgreSQL 16
 ├── .env.example
 └── package.json
 ```
@@ -120,7 +126,8 @@ faked.
    1. `supabase/migrations/0001_initial_schema.sql`
    2. `supabase/migrations/0002_security_and_integrity_fixes.sql`
    3. `supabase/migrations/0003_storage_policies.sql`
-   4. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
+   4. `supabase/migrations/0004_atomic_learning_writes.sql`
+   5. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
 3. In **Authentication → URL Configuration**, add `http://localhost:3000/auth/callback`
    (and the production equivalent) to the redirect URLs.
 4. Copy the three keys from **Project Settings → API** into `.env.local`:
@@ -144,6 +151,7 @@ keeps working.
 
 | Variable | Where | Notes |
 |---|---|---|
+| `NEXT_PUBLIC_APP_URL` | browser + server | public URL of the app, used in auth emails; falls back to the request Host header when unset |
 | `NEXT_PUBLIC_SUPABASE_URL` | browser + server | project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | browser + server | protected by RLS |
 | `SUPABASE_SERVICE_ROLE_KEY` | **server only** | bypasses RLS; required for any saved data |
@@ -174,8 +182,8 @@ There is no public admin-registration route.
 | `npm run build` / `npm start` | production build / serve |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
-| `npm test` | unit tests (no database, no network) |
-| `npm run test:db` | RLS + authorization tests against PostgreSQL 16 |
+| `npm test` | 84 unit tests (no database, no network) |
+| `npm run test:db` | 60 database tests: RLS, authorization, atomic writes, rate limiter |
 | `npm run verify` | typecheck → lint → unit tests → production build |
 
 ### How the database tests work
@@ -199,6 +207,9 @@ database is dropped and recreated — never point it at production.
   patterns, review logs, learning events, recommendations — are **server-controlled**:
   the client role has no write privilege on those tables; Server Actions authenticate
   the caller, verify ownership, and only then write with the service-role client.
+- The two multi-step writes (a flashcard review, a quiz submission) are single
+  PostgreSQL functions — `record_card_review` and `submit_quiz_attempt` — that lock the
+  row and commit everything together, so a partial write cannot happen.
 - Answer keys and explanations live in a separate table that learners cannot read;
   grading happens server-side.
 - Teacher reads that must cross the learner boundary go through narrow
@@ -251,12 +262,13 @@ upload flow starts from a safe base.
 
 - `tsc --noEmit` — clean
 - `eslint .` — clean
-- `npm test` — 65 unit tests (FSRS, mastery, mistakes, recommendations, tutor
+- `npm test` — 84 unit tests (FSRS, mastery, mistakes, recommendations, tutor
   contract, Sarvam adapter with mocked fetch: 401 / empty / timeout / network,
-  validation, i18n, join codes)
-- `npm run test:db` — 46 database tests against PostgreSQL 16 (cross-user isolation,
+  validation, i18n, join codes, safe redirects, due-date parsing)
+- `npm run test:db` — 60 database tests against PostgreSQL 16 (cross-user isolation,
   role escalation, answer-key protection, message role rules, RLS recursion, teacher
-  RPC scoping, join-code flow, rate-limit concurrency, storage policies, anon access)
+  RPC scoping, join-code flow, rate-limit concurrency, storage policies, anon access,
+  and the two atomic write functions with forced-failure rollback tests)
 - `npm run build` — production build, all routes dynamic where they need a session
 - Runtime smoke test of the built server: `/`, `/login`, `/signup` return 200;
   `/home`, `/ask`, `/teacher` redirect to `/login` when signed out; `/api/health` OK

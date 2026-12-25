@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DAILY_INTENTIONS, LANGUAGES, MISTAKE_CATEGORIES, TUTOR_MODES } from "@/lib/types";
+import { normaliseJoinCode } from "@/lib/utils/join-code";
 
 /**
  * Every server entry point validates its input with one of these schemas.
@@ -17,6 +18,15 @@ export const signUpSchema = z.object({
 export const signInSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(200),
+});
+
+/**
+ * Used for both the "forgot password" email field and the "new password"
+ * field — the caller picks the field, this only validates its shape.
+ */
+export const resetPasswordSchema = z.object({
+  email: emailSchema.optional(),
+  password: z.string().min(8, "Use at least 8 characters.").max(200).optional(),
 });
 
 export const updateProfileSchema = z.object({
@@ -62,10 +72,13 @@ export const reviewSchema = z.object({
   rating: z.number().int().min(1).max(4),
 });
 
+const emptyToNull = (value: unknown) => (value === "" ? null : value);
+
 export const startPracticeSchema = z
   .object({
-    topicId: z.uuid().nullable().optional(),
-    assignmentId: z.uuid().nullable().optional(),
+    // The assignment form posts topicId="" when the assignment has no topic.
+    topicId: z.preprocess(emptyToNull, z.uuid().nullable().optional()),
+    assignmentId: z.preprocess(emptyToNull, z.uuid().nullable().optional()),
   })
   .refine((value) => Boolean(value.topicId || value.assignmentId), { message: "Choose a topic or an assignment." });
 
@@ -97,7 +110,11 @@ export const createClassSchema = z.object({
 });
 
 export const joinClassSchema = z.object({
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8}$/, "That code does not look right."),
+  // People type codes with spaces and dashes ("abcd 2345"); normalise first.
+  code: z.preprocess(
+    (value) => (typeof value === "string" ? normaliseJoinCode(value) : value),
+    z.string().regex(/^[A-Z0-9]{8}$/, "That code does not look right."),
+  ),
 });
 
 export const createAssignmentSchema = z.object({
@@ -106,8 +123,24 @@ export const createAssignmentSchema = z.object({
   instructions: z.string().trim().max(1000).optional(),
   topicId: z.uuid().nullable().optional(),
   questionIds: z.array(z.uuid()).min(1, "Pick at least one question.").max(50),
-  dueAt: z.string().datetime().nullable().optional(),
+  /**
+   * <input type="datetime-local"> sends "2026-12-31T10:00" — no seconds and no
+   * zone. Accept any string here and parse it with parseDueAt() in the action;
+   * an unparseable value is rejected there.
+   */
+  dueAt: z.string().trim().max(40).nullable().optional(),
 });
+
+/**
+ * Turn a form value into an ISO instant, or null. Returns undefined when the
+ * value is present but not a valid date, so the caller can show an error.
+ */
+export function parseDueAt(value: string | null | undefined): string | null | undefined {
+  if (value === null || value === undefined || value.trim() === "") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date.toISOString();
+}
 
 export const createMaterialSchema = z.object({
   topicId: z.uuid(),

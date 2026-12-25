@@ -16,6 +16,7 @@ const ERROR_COPY: Record<string, string> = {
   forbidden: "That assignment is not part of one of your classes.",
   no_questions: "This topic has no practice questions yet.",
   failed: "Could not start the practice. Please try again.",
+  rate_limited: "You have started a lot of practice in the last hour. Take a short pause and try again soon.",
 };
 
 export default async function PracticePage({

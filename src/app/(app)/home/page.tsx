@@ -103,7 +103,10 @@ export default async function HomePage() {
           <CardTitle>{t("intention_title")}</CardTitle>
           <CardHint className="mt-1">{t("intention_prompt")}</CardHint>
           <div className="mt-4">
-            <DailyIntentionPicker current={profile.daily_intention} t={t} />
+            <DailyIntentionPicker
+              current={profile.daily_intention}
+              labels={{ save: t("save"), saving: t("saving"), saved: t("settings_saved") }}
+            />
           </div>
         </Card>
       </div>

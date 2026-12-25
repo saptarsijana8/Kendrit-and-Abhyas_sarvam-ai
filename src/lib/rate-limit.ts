@@ -23,6 +23,12 @@ export const RATE_LIMITS = {
   cardReview: { limit: 600, windowSeconds: 3600 } satisfies RateLimitRule,
   /** Class join attempts per learner per 10 minutes. */
   joinClass: { limit: 10, windowSeconds: 600 } satisfies RateLimitRule,
+  /** New tutor conversations per learner per hour. */
+  createConversation: { limit: 30, windowSeconds: 3600 } satisfies RateLimitRule,
+  /** New flashcards per learner per hour. */
+  createCard: { limit: 120, windowSeconds: 3600 } satisfies RateLimitRule,
+  /** Practice attempts started per learner per hour. */
+  startPractice: { limit: 60, windowSeconds: 3600 } satisfies RateLimitRule,
   /** Reports filed per learner per hour. */
   report: { limit: 20, windowSeconds: 3600 } satisfies RateLimitRule,
 } as const;

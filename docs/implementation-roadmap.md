@@ -40,6 +40,7 @@ font stack is system fonts. `RECOMMENDATION` — self-host Inter later if desire
 |---|---|
 | `0001_initial_schema.sql` preserved unchanged | file |
 | `0002_security_and_integrity_fixes.sql` — every Phase 0 finding | file, applied in tests |
+| `0004_atomic_learning_writes.sql` — review + quiz submit in one transaction (hardening pass) | file, 14 tests |
 | `0003_storage_policies.sql` | file, applied in tests |
 | `supabase/seed.sql` (demo content, labelled) | file, applied in tests |
 | Profile trigger, role protection, RLS fixes, RPCs, rate limiter, indexes, triggers | 46 tests in `tests/db/` |
@@ -127,6 +128,13 @@ upload flow starts from a safe base. Each needs a separate verification of endpo
 authentication, language coverage and access before coding.
 
 ---
+
+## Hardening pass (after Phase 9) — DONE
+
+Independent audit of the delivered MVP: `AUDIT_REPORT.md` (2 critical, 7 high, 11 medium,
+7 low, 5 improvements), fixes in `FIXES_AND_IMPROVEMENTS.md`, posture in
+`SECURITY_AUDIT.md`, results in `TESTING_REPORT.md`. Unit tests 65 → 84, database tests
+46 → 60.
 
 ## Phase 9 — QA and deployment — PARTIAL
 

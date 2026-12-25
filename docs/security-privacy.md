@@ -82,6 +82,22 @@ write (`user_id = auth.uid()`). There is no database constraint that can express
 "this service-role insert is for the caller", so the code check is the boundary and
 it is the place to review when adding a route.
 
+### 3.1.1 Atomic multi-step writes (hardening pass, migration 0004)
+
+Two flows used to run as several separate statements, which could leave a partial
+write behind. They are now single `SECURITY DEFINER` functions, callable by
+`service_role` only:
+
+- `record_card_review` — locks the card row (`FOR UPDATE`), re-checks ownership, writes
+  the card state, the review log and the learning event in one transaction.
+- `submit_quiz_attempt` — locks the attempt, returns `already_submitted` if it was
+  graded, validates every question id against the attempt, inserts the responses,
+  counts the totals from those rows, then writes the result, the event, mastery and
+  mistake patterns in one transaction.
+
+A mid-function failure rolls everything back; two database tests prove it by forcing
+an error with a temporary trigger.
+
 ### 3.2 Answer keys and explanations (finding S5)
 
 - `questions.explanation` was moved to `question_answer_keys.explanation` and the
@@ -146,6 +162,9 @@ Verified by a 20-way concurrent test. Only `service_role` may execute it.
 | `cardReview:<user>` | 600 / hour |
 | `joinClass:<user>` | 10 / 10 minutes |
 | `report:<user>` | 20 / hour |
+| `createConversation:<user>` | 30 / hour (added in the hardening pass) |
+| `createCard:<user>` | 120 / hour |
+| `startPractice:<user>` | 60 / hour |
 
 `RECOMMENDATION` — the tutor route fails closed (HTTP 503) when the limiter is
 unreachable rather than calling the paid API unlimited.
@@ -181,11 +200,22 @@ flow cannot be built on a public bucket by accident.
 | `SARVAM_API_KEY`, `SARVAM_BASE_URL`, `SARVAM_CHAT_MODEL` | server only — `src/lib/sarvam/token-factory.ts` is `server-only` |
 
 - `.env*` is git-ignored; `.env.example` holds placeholders only.
+- Email links (confirmation, password reset) use `NEXT_PUBLIC_APP_URL` when set and
+  otherwise the request Host — never the client-supplied `Origin` header. The auth
+  callback only redirects to a same-site relative path (`safeNextPath`).
 - `/api/health` reports only booleans and the model name — never a key or URL.
 - Request logging stores model id, latency and token counts; it does not store message
   content or identifiers.
 
 ---
+
+## 5.1 Hardening pass (2026-12-25)
+
+See `AUDIT_REPORT.md`, `SECURITY_AUDIT.md` and `FIXES_AND_IMPROVEMENTS.md`. In short:
+atomic learning writes, trusted auth redirect URL, password reset, honest failure
+states on the intention and onboarding forms, error boundaries and loading states,
+three more rate limits, structured tutor logging (no content), HSTS, skip link and
+language attribute. A Content-Security-Policy and an audit-log table are still open.
 
 ## 6. What is NOT verified here
 

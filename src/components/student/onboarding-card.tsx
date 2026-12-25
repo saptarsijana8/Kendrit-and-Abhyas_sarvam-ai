@@ -1,10 +1,17 @@
-import { completeOnboardingAction } from "@/app/(app)/home/actions";
+"use client";
+
+import { useActionState } from "react";
+import { completeOnboardingAction, type OnboardingState } from "@/app/(app)/home/actions";
 import { Label, Select } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { LANGUAGE_LABELS, LANGUAGES, type LanguageCode } from "@/lib/types";
 
+const initialState: OnboardingState = {};
+
 /** First-run card: name, language, one small intention. Shown once. */
 export function OnboardingCard({ displayName, language }: { displayName: string; language: LanguageCode }) {
+  const [state, action] = useActionState(completeOnboardingAction, initialState);
+
   return (
     <section className="rounded-4xl border border-teal/20 bg-teal-soft/60 p-6 sm:p-8">
       <p className="text-xs font-medium uppercase tracking-[0.16em] text-teal-ink">Welcome</p>
@@ -13,7 +20,7 @@ export function OnboardingCard({ displayName, language }: { displayName: string;
         Three small choices. You can change all of them later in Settings.
       </p>
 
-      <form action={completeOnboardingAction} className="mt-6 grid gap-4 sm:grid-cols-2">
+      <form action={action} className="mt-6 grid gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="onboarding-name">What should we call you?</Label>
           <input
@@ -44,6 +51,11 @@ export function OnboardingCard({ displayName, language }: { displayName: string;
             <option value="five_cards">Five cards</option>
           </Select>
         </div>
+        {state.error ? (
+          <p role="alert" className="text-sm text-[#9a4b3a] sm:col-span-2">
+            {state.error}
+          </p>
+        ) : null}
         <div className="sm:col-span-2">
           <SubmitButton pendingLabel="Saving…">Save and continue</SubmitButton>
         </div>

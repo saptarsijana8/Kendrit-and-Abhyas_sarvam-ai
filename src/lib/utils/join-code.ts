@@ -18,9 +18,13 @@ export function generateJoinCode(): string {
   return code;
 }
 
-/** Normalise what a learner typed before comparing it to the stored code. */
+/**
+ * Normalise what a learner typed before comparing it to the stored code:
+ * upper-case and drop spaces/dashes. It does NOT truncate — a code that is too
+ * long must fail validation rather than silently match its first 8 characters.
+ */
 export function normaliseJoinCode(input: string): string {
-  return input.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, JOIN_CODE_LENGTH);
+  return input.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
 export function isValidJoinCode(input: string): boolean {

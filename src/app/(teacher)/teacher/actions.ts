@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeacher } from "@/lib/auth/session";
+import { logEvent } from "@/lib/log";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { generateJoinCode } from "@/lib/utils/join-code";
 import {
@@ -12,6 +13,7 @@ import {
   createQuestionSchema,
   firstIssue,
   idSchema,
+  parseDueAt,
   updateReportSchema,
 } from "@/lib/validation/schemas";
 
@@ -75,6 +77,7 @@ export async function rotateJoinCodeAction(formData: FormData): Promise<void> {
       .eq("id", classId.data)
       .eq("teacher_id", session.userId);
     if (!error) break;
+    if (attempt === 4) logEvent("teacher.rotate_code_failed", { reason: error.code ?? "unknown" });
   }
 
   revalidatePath(`/teacher/classes/${classId.data}`);
@@ -86,7 +89,8 @@ export async function deleteClassAction(formData: FormData): Promise<void> {
 
   await requireTeacher();
   const supabase = await createSupabaseServerClient();
-  await supabase.from("classes").delete().eq("id", classId.data);
+  const { error } = await supabase.from("classes").delete().eq("id", classId.data);
+  if (error) logEvent("teacher.delete_class_failed", { reason: error.code ?? "unknown" });
   revalidatePath("/teacher");
   redirect("/teacher");
 }
@@ -98,7 +102,12 @@ export async function removeMemberAction(formData: FormData): Promise<void> {
 
   await requireTeacher();
   const supabase = await createSupabaseServerClient();
-  await supabase.from("class_members").delete().eq("class_id", classId.data).eq("student_id", studentId.data);
+  const { error } = await supabase
+    .from("class_members")
+    .delete()
+    .eq("class_id", classId.data)
+    .eq("student_id", studentId.data);
+  if (error) logEvent("teacher.remove_member_failed", { reason: error.code ?? "unknown" });
   revalidatePath(`/teacher/classes/${classId.data}`);
 }
 
@@ -122,6 +131,10 @@ export async function createAssignmentAction(_prev: TeacherState, formData: Form
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
+  // The form sends a local datetime ("2026-12-31T10:00"); normalise it here.
+  const dueAt = parseDueAt(parsed.data.dueAt);
+  if (dueAt === undefined) return { error: "That due date could not be read. Please pick it again." };
+
   const session = await requireTeacher();
   const supabase = await createSupabaseServerClient();
 
@@ -131,7 +144,7 @@ export async function createAssignmentAction(_prev: TeacherState, formData: Form
     instructions: parsed.data.instructions ?? null,
     topic_id: parsed.data.topicId ?? null,
     question_ids: parsed.data.questionIds,
-    due_at: parsed.data.dueAt ? new Date(parsed.data.dueAt).toISOString() : null,
+    due_at: dueAt,
     created_by: session.userId,
   });
 
@@ -151,7 +164,8 @@ export async function deleteAssignmentAction(formData: FormData): Promise<void> 
 
   await requireTeacher();
   const supabase = await createSupabaseServerClient();
-  await supabase.from("assignments").delete().eq("id", assignmentId.data);
+  const { error } = await supabase.from("assignments").delete().eq("id", assignmentId.data);
+  if (error) logEvent("teacher.delete_assignment_failed", { reason: error.code ?? "unknown" });
   revalidatePath(`/teacher/classes/${classId.data}`);
 }
 
@@ -193,10 +207,11 @@ export async function publishMaterialAction(formData: FormData): Promise<void> {
 
   await requireTeacher();
   const supabase = await createSupabaseServerClient();
-  await supabase
+  const { error } = await supabase
     .from("learning_materials")
     .update({ status: "published", published_at: new Date().toISOString(), reviewed_by: null })
     .eq("id", materialId.data);
+  if (error) logEvent("teacher.publish_material_failed", { reason: error.code ?? "unknown" });
   revalidatePath("/teacher/content");
 }
 
@@ -258,7 +273,8 @@ export async function setQuestionStatusAction(formData: FormData): Promise<void>
 
   await requireTeacher();
   const supabase = await createSupabaseServerClient();
-  await supabase.from("questions").update({ status }).eq("id", questionId.data);
+  const { error } = await supabase.from("questions").update({ status }).eq("id", questionId.data);
+  if (error) logEvent("teacher.question_status_failed", { reason: error.code ?? "unknown" });
   revalidatePath("/teacher/content");
 }
 
