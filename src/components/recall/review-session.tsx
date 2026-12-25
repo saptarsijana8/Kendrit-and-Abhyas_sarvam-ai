@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { reviewCardAction } from "@/app/(app)/recall/actions";
+import { ListenButton } from "@/components/audio/audio-player";
 import { Button } from "@/components/ui/button";
 
 export interface ReviewCard {
@@ -30,8 +31,22 @@ const RATINGS: Array<{ value: 1 | 2 | 3 | 4; key: "again" | "hard" | "good" | "e
   { value: 4, key: "easy", tone: "border-teal bg-teal text-white" },
 ];
 
-/** One card at a time: reveal, then four simple ratings. */
-export function ReviewSession({ cards, strings }: { cards: ReviewCard[]; strings: ReviewStrings }) {
+/**
+ * One card at a time: reveal, then four simple ratings.
+ * "Listen" reads the card aloud with Bulbul (optional; the audio is cached
+ * server-side by text + voice, so listening twice is not paid for twice).
+ */
+export function ReviewSession({
+  cards,
+  strings,
+  speechLanguage = "en-IN",
+  voiceEnabled = true,
+}: {
+  cards: ReviewCard[];
+  strings: ReviewStrings;
+  speechLanguage?: string;
+  voiceEnabled?: boolean;
+}) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -98,6 +113,16 @@ export function ReviewSession({ cards, strings }: { cards: ReviewCard[]; strings
           Card {index + 1} of {cards.length}
         </p>
         <p className="mt-5 text-xl font-medium leading-snug text-ink sm:text-2xl">{card.front}</p>
+
+        {voiceEnabled ? (
+          <div className="mt-3">
+            <ListenButton
+              text={revealed ? `${card.front}. ${card.back}` : card.front}
+              languageCode={speechLanguage}
+              label="Listen to this card"
+            />
+          </div>
+        ) : null}
 
         {revealed ? (
           <div className="mt-6 animate-rise rounded-3xl bg-ivory p-5 text-base leading-relaxed text-ink">

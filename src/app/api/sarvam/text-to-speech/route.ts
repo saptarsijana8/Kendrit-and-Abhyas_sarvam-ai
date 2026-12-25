@@ -4,6 +4,7 @@ import { synthesizeSpeech } from "@/lib/sarvam/bulbul";
 import { DEMO_NOTICE, demoSynthesis } from "@/lib/sarvam/demo";
 import { SarvamError } from "@/lib/sarvam/errors";
 import { estimateTtsCostInr } from "@/lib/sarvam/pricing";
+import { audioCacheKey, getCachedAudio, putCachedAudio } from "@/lib/sarvam/playground/audio-cache";
 import { guardPaidRequest, guardPlayground, jsonError, mapSarvamError, readJsonBody } from "@/lib/sarvam/playground/route-kit";
 import { recordUsage } from "@/lib/sarvam/playground/usage-meter";
 import { firstSarvamIssue, sarvamTtsSchema } from "@/lib/validation/sarvam-schemas";
@@ -34,6 +35,34 @@ export async function POST(request: Request) {
     return NextResponse.json({ mode: "demo", ...demoSynthesis(input.text, input.languageCode), estimatedCostInr, notice: DEMO_NOTICE });
   }
 
+  // Same text and voice as a recent request? Serve it from the in-memory cache:
+  // no API call, no cost, and it is not counted in the ledger.
+  const cacheKey = audioCacheKey({
+    text: input.text,
+    languageCode: input.languageCode,
+    speaker: input.speaker,
+    codec: input.outputCodec,
+    sampleRate: input.sampleRate,
+    pace: input.pace,
+    pitch: input.pitch,
+    temperature: input.temperature,
+  });
+  const cached = getCachedAudio(cacheKey);
+  if (cached) {
+    return NextResponse.json({
+      mode: "real",
+      audioBase64: cached.audioBase64,
+      mimeType: cached.mimeType,
+      codec: cached.codec,
+      requestId: cached.requestId,
+      characters: cached.characters,
+      latencyMs: 0,
+      languageCode: input.languageCode,
+      estimatedCostInr: 0,
+      cached: true,
+    });
+  }
+
   const blocked = guardPaidRequest({ api: "bulbul", model: "bulbul:v4-flash", operation: "synthesize", estimatedCostInr, confirmed: input.confirmed });
   if (blocked) return blocked;
   if (!isSarvamKeyConfigured()) {
@@ -60,6 +89,15 @@ export async function POST(request: Request) {
       latencyMs: result.latencyMs,
       status: 200,
       errorKind: null,
+    });
+    putCachedAudio(cacheKey, {
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      codec: result.codec,
+      characters: result.characters,
+      requestId: result.requestId,
+      latencyMs: result.latencyMs,
+      createdAt: Date.now(),
     });
     return NextResponse.json({ mode: "real", ...result, languageCode: input.languageCode, estimatedCostInr });
   } catch (error) {

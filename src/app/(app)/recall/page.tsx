@@ -4,6 +4,8 @@ import { Card, CardHint, CardTitle, SectionHeading } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/misc";
 import { requireSession } from "@/lib/auth/session";
 import { translatorFor } from "@/lib/i18n/dictionary";
+import { toSarvamLanguageCode } from "@/lib/sarvam/catalogue";
+import { isPlaygroundEnabled } from "@/lib/sarvam/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils/format";
 
@@ -64,6 +66,8 @@ export default async function RecallPage() {
           </p>
           <ReviewSession
             cards={due.map((c) => ({ id: c.id, front: c.front, back: c.back }))}
+            speechLanguage={toSarvamLanguageCode(session.profile.preferred_language)}
+            voiceEnabled={isPlaygroundEnabled()}
             strings={{
               show: t("recall_show"),
               again: t("recall_again"),

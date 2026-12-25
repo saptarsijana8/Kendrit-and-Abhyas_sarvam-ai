@@ -1,16 +1,21 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createPracticeTestAction, saveStudyPackAction } from "@/app/(app)/study-scanner/actions";
 import { AudioPlayer } from "@/components/audio/audio-player";
 import { Button } from "@/components/ui/button";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Label, Select, Textarea } from "@/components/ui/field";
+import { EstimateCard } from "@/components/playground/estimate-card";
 import { ErrorNotice, ModeBadge, SectionLabel } from "@/components/playground/result-panel";
+import { useEstimate } from "@/components/playground/use-estimate";
 import { DemoModeToggle, useSarvamStatus } from "@/components/playground/use-sarvam-status";
-import { friendlyError } from "@/components/playground/use-playground-call";
+import { friendlyError, postJson } from "@/components/playground/use-playground-call";
 import { SARVAM_LANGUAGES } from "@/lib/sarvam/catalogue";
 import { blocksToMarkdown, buildGroundedMessages, chunkText, rankChunks, type IndexedChunk } from "@/lib/sarvam/rag";
+import { parseGeneratedQuestions } from "@/lib/study-pack/questions";
 
 const TERMINAL = ["completed", "partially_completed", "failed", "rejected", "cancelled"];
 
@@ -109,7 +114,28 @@ function parsePack(text: string): StudyPack | null {
   }
 }
 
+const TEST_SCHEMA = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          prompt: { type: "string" },
+          options: { type: "array", items: { type: "string" } },
+          correct_index: { type: "integer" },
+          explanation: { type: "string" },
+        },
+        required: ["prompt", "options", "correct_index", "explanation"],
+      },
+    },
+  },
+  required: ["questions"],
+};
+
 export function StudyScanner() {
+  const router = useRouter();
   const status = useSarvamStatus();
   const [demoChoice, setDemoChoice] = useState<boolean | null>(null);
   const demo = demoChoice ?? status?.configured === false;
@@ -139,6 +165,14 @@ export function StudyScanner() {
 
   const [audio, setAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [speaking, setSpeaking] = useState(false);
+
+  const [saveState, setSaveState] = useState<{ status: "idle" | "saving" | "done" | "error"; message?: string }>({ status: "idle" });
+
+  const testEst = useEstimate();
+  const [testDifficulty, setTestDifficulty] = useState(2);
+  const [testCount, setTestCount] = useState(5);
+  const [testPending, setTestPending] = useState(false);
+  const [testState, setTestState] = useState<{ status: "idle" | "generating" | "saving" | "error"; message?: string }>({ status: "idle" });
 
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
@@ -454,6 +488,79 @@ export function StudyScanner() {
     }
   }
 
+  function testPrompt(): string {
+    const context = chunks.slice(0, 4).map((chunk) => chunk.text).join("\n\n").slice(0, 6000);
+    return (
+      `STUDY MATERIAL:\n"""\n${context}\n"""\n\n` +
+      `Write ${testCount} multiple-choice questions about this material for difficulty ${testDifficulty} on a 1-5 scale ` +
+      `(1 = recall, 5 = multi-step reasoning). Each question has 4 options, exactly one correct answer, and a short explanation. ` +
+      `Write in English. Return only the JSON object.`
+    );
+  }
+
+  const TEST_SYSTEM_PROMPT =
+    "You are a careful exam writer for school students in India. Base every question only on the study material supplied. " +
+    "Return exactly one JSON object matching the schema.";
+
+  function askTestEstimate() {
+    if (testState.status === "generating" || testState.status === "saving") return;
+    if (demo) {
+      void generateTest(false);
+      return;
+    }
+    setTestPending(true);
+    void testEst.request({
+      operation: "chat",
+      model: "sarvam-105b",
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      userPrompt: testPrompt(),
+      maxTokens: 2048,
+    });
+  }
+
+  async function generateTest(confirmed: boolean) {
+    setTestState({ status: "generating" });
+    try {
+      const response = await fetch(
+        "/api/sarvam/chat",
+        postJson({
+          model: "sarvam-105b",
+          systemPrompt: TEST_SYSTEM_PROMPT,
+          userPrompt: testPrompt(),
+          temperature: 0.4,
+          maxTokens: 2048,
+          structured: "json_schema",
+          jsonSchema: JSON.stringify(TEST_SCHEMA),
+          demo,
+          confirmed,
+        }),
+      );
+      const data = (await response.json().catch(() => null)) as { content?: string; message?: string } | null;
+      if (!response.ok || !data?.content) {
+        setTestState({ status: "error", message: data?.message ?? "The practice test could not be generated." });
+        return;
+      }
+      const questions = parseGeneratedQuestions(data.content);
+      if (!questions) {
+        setTestState({ status: "error", message: "The model reply was not a valid set of questions. Try again." });
+        return;
+      }
+      if (demo) {
+        setTestState({ status: "error", message: "Demo mode does not save a test. Switch to Real API mode and sign in to start the practice test." });
+        return;
+      }
+      setTestState({ status: "saving" });
+      const saved = await createPracticeTestAction({ questions: questions.slice(0, testCount), difficulty: testDifficulty, language: "en" });
+      if (!saved.attemptId) {
+        setTestState({ status: "error", message: saved.error ?? "Could not start the practice test." });
+        return;
+      }
+      router.push(`/practice/${saved.attemptId}`);
+    } catch {
+      setTestState({ status: "error", message: "Could not reach the playground route." });
+    }
+  }
+
   const resetAll = useCallback(() => {
     setExtracted("");
     setPack(null);
@@ -658,7 +765,23 @@ export function StudyScanner() {
             ) : null}
             {pack.flashcards.length > 0 ? (
               <div>
-                <SectionLabel>Flashcards</SectionLabel>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <SectionLabel>Flashcards</SectionLabel>
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    disabled={saveState.status === "saving"}
+                    onClick={() => {
+                      setSaveState({ status: "saving" });
+                      void saveStudyPackAction({ cards: pack.flashcards }).then((result) => {
+                        if (result.saved) setSaveState({ status: "done", message: `Saved ${result.saved} card${result.saved === 1 ? "" : "s"} to RECALL. They are due now and join your FSRS schedule.` });
+                        else setSaveState({ status: "error", message: result.error ?? "Could not save the cards." });
+                      });
+                    }}
+                  >
+                    {saveState.status === "saving" ? "Saving…" : "Save to RECALL"}
+                  </Button>
+                </div>
                 <ul className="mt-2 grid gap-2 sm:grid-cols-2">
                   {pack.flashcards.map((card, i) => (
                     <li key={i} className="rounded-2xl border border-line p-3 text-sm">
@@ -667,8 +790,88 @@ export function StudyScanner() {
                     </li>
                   ))}
                 </ul>
+                {saveState.status === "done" ? (
+                  <p role="status" className="mt-2 text-sm text-teal-ink">
+                    {saveState.message}{" "}
+                    <a href="/recall" className="font-medium underline underline-offset-2">
+                      Open RECALL
+                    </a>
+                  </p>
+                ) : null}
+                {saveState.status === "error" ? (
+                  <p role="alert" className="mt-2 text-sm text-[#8a5a3c]">
+                    {saveState.message}
+                  </p>
+                ) : null}
               </div>
             ) : null}
+
+            <div className="border-t border-line pt-4">
+              <SectionLabel>Practice test (TEST)</SectionLabel>
+              <p className="mt-1 text-xs leading-relaxed text-slate">
+                Ask Token Factory for multiple-choice questions about this material, then open them as a normal practice attempt. Grading
+                stays on the server (the existing quiz grading), so the model never decides your score.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <Label htmlFor="scanner-test-difficulty">Difficulty</Label>
+                  <Select
+                    id="scanner-test-difficulty"
+                    value={String(testDifficulty)}
+                    onChange={(event) => setTestDifficulty(Number(event.target.value))}
+                  >
+                    <option value="1">1 — recall</option>
+                    <option value="2">2 — easy</option>
+                    <option value="3">3 — medium</option>
+                    <option value="4">4 — hard</option>
+                    <option value="5">5 — multi-step</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="scanner-test-count">Questions</Label>
+                  <Select id="scanner-test-count" value={String(testCount)} onChange={(event) => setTestCount(Number(event.target.value))}>
+                    <option value="3">3</option>
+                    <option value="5">5</option>
+                    <option value="10">10</option>
+                  </Select>
+                </div>
+                <Button
+                  onClick={askTestEstimate}
+                  disabled={testState.status === "generating" || testState.status === "saving" || testEst.loading}
+                >
+                  {testState.status === "generating"
+                    ? "Generating…"
+                    : testState.status === "saving"
+                      ? "Saving…"
+                      : testEst.loading
+                        ? "Estimating…"
+                        : "Generate practice test"}
+                </Button>
+              </div>
+              {testPending ? (
+                <div className="mt-3">
+                  <EstimateCard
+                    estimate={testEst.estimate}
+                    error={testEst.error}
+                    busy={testState.status === "generating" || testState.status === "saving"}
+                    onConfirm={() => {
+                      testEst.clear();
+                      setTestPending(false);
+                      void generateTest(true);
+                    }}
+                    onCancel={() => {
+                      testEst.clear();
+                      setTestPending(false);
+                    }}
+                  />
+                </div>
+              ) : null}
+              {testState.status === "error" ? (
+                <p role="alert" className="mt-2 text-sm text-[#8a5a3c]">
+                  {testState.message}
+                </p>
+              ) : null}
+            </div>
 
             <div className="flex flex-wrap items-end gap-3 border-t border-line pt-4">
               <div>
