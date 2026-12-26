@@ -2,15 +2,25 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { homePathFor } from "@/lib/auth/session";
+import { homePathFor, isAuthUnreachable, PROFILE_TIMEOUT_MS } from "@/lib/auth/session";
 import { getAppUrl } from "@/lib/env";
 import { logEvent } from "@/lib/log";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { withTimeout } from "@/lib/utils/with-timeout";
+import { TimeoutError, withTimeout } from "@/lib/utils/with-timeout";
 import { firstIssue, resetPasswordSchema, signInSchema, signUpSchema } from "@/lib/validation/schemas";
 
-/** A signup that has not answered in this long is reported as an error the learner can retry. */
-const SIGNUP_TIMEOUT_MS = 15_000;
+/** A signup or sign-in that has not answered in this long is reported as an error the learner can retry. */
+const AUTH_ACTION_TIMEOUT_MS = 15_000;
+
+/** The learner gets one of these messages when Auth gave no real answer. */
+function signInUnreachable(timedOut: boolean): AuthState {
+  logEvent(timedOut ? "auth.signin_timeout" : "auth.signin_unreachable");
+  return {
+    error: timedOut
+      ? "Signing in is taking too long. Please try again in a moment."
+      : "We could not reach the sign-in service. Check your connection and try again.",
+  };
+}
 
 export interface AuthState {
   error?: string;
@@ -59,7 +69,7 @@ export async function signUpAction(_prev: AuthState, formData: FormData): Promis
           emailRedirectTo: `${origin}/auth/callback`,
         },
       }),
-      SIGNUP_TIMEOUT_MS,
+      AUTH_ACTION_TIMEOUT_MS,
       "auth.signUp",
     );
   } catch {
@@ -89,14 +99,51 @@ export async function signInAction(_prev: AuthState, formData: FormData): Promis
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
-    password: parsed.data.password,
-  });
-  if (error || !data.user) return { error: "Email or password is not correct." };
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
-  const role = (profile?.role as "student" | "teacher" | "admin" | undefined) ?? "student";
+  let result;
+  try {
+    result = await withTimeout(
+      supabase.auth.signInWithPassword({
+        email: parsed.data.email,
+        password: parsed.data.password,
+      }),
+      AUTH_ACTION_TIMEOUT_MS,
+      "auth.signInWithPassword",
+    );
+  } catch (error) {
+    // Timeout or network failure: never leave the button on "Signing in…".
+    return signInUnreachable(error instanceof TimeoutError);
+  }
+  const { data, error } = result;
+
+  if (error || !data.user) {
+    if (isAuthUnreachable(error)) return signInUnreachable(false);
+    if (error?.status === 429) {
+      logEvent("auth.signin_rate_limited");
+      return { error: "Too many sign-in attempts. Please wait a moment and try again." };
+    }
+    // Only a real answer from Auth (wrong email/password) gets this message.
+    return { error: "Email or password is not correct." };
+  }
+
+  // Choose the landing page from the profile role. If this lookup fails or is
+  // slow, land on the student home: the app layout re-reads the session and
+  // role itself, and shows a retry screen if the database is unavailable.
+  let role: "student" | "teacher" | "admin" = "student";
+  try {
+    const { data: profile, error: profileError } = await withTimeout(
+      supabase.from("profiles").select("role").eq("id", data.user.id).maybeSingle(),
+      PROFILE_TIMEOUT_MS,
+      "auth.signin.profile",
+    );
+    if (profileError) {
+      logEvent("auth.signin_profile_lookup_failed", { reason: profileError.code ?? "unknown" });
+    } else if (profile?.role === "teacher" || profile?.role === "admin") {
+      role = profile.role;
+    }
+  } catch {
+    logEvent("auth.signin_profile_lookup_failed", { reason: "unreachable" });
+  }
   redirect(homePathFor(role));
 }
 

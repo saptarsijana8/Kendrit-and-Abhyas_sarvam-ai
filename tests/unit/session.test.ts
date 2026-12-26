@@ -53,7 +53,8 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn(asyn
 vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: vi.fn(() => adminClient) }));
 vi.mock("@/lib/log", () => ({ logEvent }));
 
-const { getSession, SessionUnavailableError } = await import("@/lib/auth/session");
+const { getSession, SessionUnavailableError, ProfileUnavailableError } = await import("@/lib/auth/session");
+const adminModule = await import("@/lib/supabase/admin");
 
 const USER = { id: "11111111-1111-4111-8111-111111111111", email: "a@example.com", user_metadata: { display_name: "Asha" } };
 const PROFILE = {
@@ -128,13 +129,43 @@ describe("getSession", () => {
     expect(session.status).toBe("authenticated");
   });
 
-  it("falls back to anonymous when the profile cannot be repaired", async () => {
+  it("throws a retryable error (never anonymous) when the profile cannot be repaired", async () => {
     getUser.mockResolvedValue({ data: { user: USER }, error: null });
     profileMaybeSingle.mockResolvedValue({ data: null, error: null });
     adminMaybeSingle.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied" } });
 
-    await expect(getSession()).resolves.toEqual({ status: "anonymous" });
+    // Throwing shows the error boundary with Try again. Returning anonymous
+    // would bounce the signed-in user between /login and /home forever.
+    await expect(getSession()).rejects.toBeInstanceOf(ProfileUnavailableError);
     expect(logEvent).toHaveBeenCalledWith("auth.profile_repair_unreadable", expect.anything());
+    expect(logEvent).toHaveBeenCalledWith("auth.profile_unavailable");
+  });
+
+  it("throws a retryable error when the service role key is missing (profile cannot be created)", async () => {
+    vi.mocked(adminModule.createSupabaseAdminClient).mockImplementationOnce(() => {
+      throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing");
+    });
+    getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    profileMaybeSingle.mockResolvedValue({ data: null, error: null });
+
+    await expect(getSession()).rejects.toBeInstanceOf(ProfileUnavailableError);
+    expect(logEvent).toHaveBeenCalledWith("auth.profile_repair_unavailable");
+    expect(logEvent).toHaveBeenCalledWith("auth.profile_unavailable");
+  });
+
+  it("shows a retryable error, not a hang, when the profile repair times out", async () => {
+    vi.useFakeTimers();
+    vi.mocked(adminModule.createSupabaseAdminClient).mockImplementationOnce(
+      () => ({ from: () => ({ upsert: () => new Promise(() => {}) }) }) as never,
+    );
+    getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    profileMaybeSingle.mockResolvedValue({ data: null, error: null });
+
+    const pending = getSession();
+    const assertion = expect(pending).rejects.toBeInstanceOf(ProfileUnavailableError);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await assertion;
+    expect(logEvent).toHaveBeenCalledWith("auth.profile_repair_failed", { reason: "unreachable" });
   });
 
   it("gives up on a hung Auth request instead of waiting forever", async () => {

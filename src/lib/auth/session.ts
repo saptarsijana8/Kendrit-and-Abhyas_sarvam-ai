@@ -46,11 +46,25 @@ export class SessionUnavailableError extends Error {
   }
 }
 
-type AuthErrorLike = { name?: string; status?: number };
+/**
+ * The user is signed in, but has no profile row and the server could not create
+ * one (for example: SUPABASE_SERVICE_ROLE_KEY is missing, or the
+ * on_auth_user_created trigger was never applied).
+ *
+ * Throwing shows the retry screen. Returning `anonymous` here would send the
+ * signed-in user to /login, where the proxy sends them straight back to /home
+ * — an endless redirect loop with no way out.
+ */
+export class ProfileUnavailableError extends SessionUnavailableError {
+  constructor() {
+    super("The signed-in user has no profile and it could not be created.");
+    this.name = "ProfileUnavailableError";
+  }
+}
 
 /** Network-level failure from Supabase Auth (never answered, or 5xx gateway). */
-function isAuthUnreachable(error: AuthErrorLike): boolean {
-  return error.name === "AuthRetryableFetchError" || error.status === 0;
+export function isAuthUnreachable(error: { name?: string; status?: number } | null | undefined): boolean {
+  return !!error && (error.name === "AuthRetryableFetchError" || error.status === 0);
 }
 
 /**
@@ -77,26 +91,36 @@ async function repairMissingProfile(user: {
   const rawName = typeof user.user_metadata?.display_name === "string" ? user.user_metadata.display_name.trim() : "";
   const displayName = (rawName || "Learner").slice(0, 80);
 
-  const { error: insertError } = await admin.from("profiles").upsert(
-    { id: user.id, display_name: displayName, role: "student", preferred_language: "en" },
-    { onConflict: "id", ignoreDuplicates: true },
-  );
-  if (insertError) {
-    logEvent("auth.profile_repair_failed", { reason: insertError.code ?? "unknown" });
-    return null;
-  }
+  try {
+    const { error: insertError } = await withTimeout(
+      admin.from("profiles").upsert(
+        { id: user.id, display_name: displayName, role: "student", preferred_language: "en" },
+        { onConflict: "id", ignoreDuplicates: true },
+      ),
+      PROFILE_TIMEOUT_MS,
+      "profiles.repair.upsert",
+    );
+    if (insertError) {
+      logEvent("auth.profile_repair_failed", { reason: insertError.code ?? "unknown" });
+      return null;
+    }
 
-  const { data: profile, error: readError } = await admin
-    .from("profiles")
-    .select(PROFILE_COLUMNS)
-    .eq("id", user.id)
-    .maybeSingle();
-  if (readError || !profile) {
-    logEvent("auth.profile_repair_unreadable", { reason: readError?.code ?? "unknown" });
+    const { data: profile, error: readError } = await withTimeout(
+      admin.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).maybeSingle(),
+      PROFILE_TIMEOUT_MS,
+      "profiles.repair.read",
+    );
+    if (readError || !profile) {
+      logEvent("auth.profile_repair_unreadable", { reason: readError?.code ?? "unknown" });
+      return null;
+    }
+    logEvent("auth.profile_repaired");
+    return profile as Profile;
+  } catch {
+    // Network error or timeout while repairing. Do not loop or hang.
+    logEvent("auth.profile_repair_failed", { reason: "unreachable" });
     return null;
   }
-  logEvent("auth.profile_repaired");
-  return profile as Profile;
 }
 
 /**
@@ -146,9 +170,13 @@ export const getSession = cache(async (): Promise<Session> => {
 
   if (!profile) {
     profile = await repairMissingProfile(user);
-    // Without a profile row there is no verified role to act on. The caller
-    // treats this as anonymous, which is the safe default.
-    if (!profile) return { status: "anonymous" };
+    // The user IS signed in, so never report them as signed out: that would
+    // bounce them between /login and /home forever. Throw instead, so the
+    // route error boundary shows a retry screen.
+    if (!profile) {
+      logEvent("auth.profile_unavailable");
+      throw new ProfileUnavailableError();
+    }
   }
 
   return {
