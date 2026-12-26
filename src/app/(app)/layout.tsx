@@ -24,7 +24,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const footer = (
     <div className="space-y-3 px-2">
-      <Link href="/playground" className="block rounded-2xl px-3 py-2 text-sm text-slate transition-colors hover:bg-surface hover:text-ink">
+      <Link
+        href="/playground"
+        prefetch={false}
+        className="block rounded-2xl px-3 py-2 text-sm text-slate transition-colors hover:bg-surface hover:text-ink"
+      >
         Sarvam Playground
       </Link>
       <p className="truncate text-sm font-medium text-ink">{session.profile.display_name}</p>

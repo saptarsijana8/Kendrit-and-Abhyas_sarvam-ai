@@ -15,11 +15,18 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
+/**
+ * Nav links render with `prefetch={false}`. Next would otherwise fetch every
+ * link in view as soon as the dashboard paints; each of those prefetches
+ * re-runs the proxy's session check and the app layout's session check
+ * (a Supabase Auth round trip each) while the learner is still waiting for
+ * their own page. The pages are dynamic, so there is nothing to cache anyway.
+ */
 export function SidebarNav({ items, footer }: { items: NavItem[]; footer?: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col py-8 pl-6 pr-4 md:flex">
-      <Link href="/home" className="mb-8 flex items-center gap-2.5 px-2 text-ink">
+      <Link href="/home" prefetch={false} className="mb-8 flex items-center gap-2.5 px-2 text-ink">
         <span className="grid h-9 w-9 place-items-center rounded-2xl bg-teal text-white" aria-hidden="true">
           <Icon name="spark" width={18} height={18} />
         </span>
@@ -33,6 +40,7 @@ export function SidebarNav({ items, footer }: { items: NavItem[]; footer?: React
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm transition-colors",
@@ -65,6 +73,7 @@ export function BottomNav({ items }: { items: NavItem[] }) {
             <li key={item.href} className="flex-1">
               <Link
                 href={item.href}
+                prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex flex-col items-center gap-1 px-1 py-2.5 text-[11px] transition-colors",

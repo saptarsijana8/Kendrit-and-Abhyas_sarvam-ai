@@ -3,12 +3,31 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MasteryBand, MistakeCategory } from "@/lib/types";
 import { recommendNextStep, type Recommendation, type RecommendationInput } from "@/lib/learning/recommendations";
 import { lastNDayKeys } from "@/lib/utils/format";
+import { withTimeout } from "@/lib/utils/with-timeout";
 
 /**
  * Loads the evidence-backed snapshot the dashboard, the companion and the
  * tutor prompt all read from. Everything here is an OBSERVED row in Supabase —
  * no model memory is involved.
  */
+
+/** How long the dashboard waits for its data before giving up (and offering a retry). */
+export const SNAPSHOT_TIMEOUT_MS = 8_000;
+
+/**
+ * A snapshot query failed or timed out. Thrown instead of quietly returning
+ * empty data, so the dashboard can show an honest retry state rather than
+ * telling a learner they have no cards when the database simply did not answer.
+ */
+export class LearnerSnapshotError extends Error {
+  readonly query: string;
+
+  constructor(message: string, query: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "LearnerSnapshotError";
+    this.query = query;
+  }
+}
 
 export interface RecentEvent {
   id: string;
@@ -77,30 +96,48 @@ export async function loadLearnerSnapshot(admin: SupabaseClient, userId: string)
   const nowIso = now.toISOString();
   const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [dueRes, mistakesRes, masteryRes, topicsRes, eventsRes, weekRes] = await Promise.all([
-    admin.from("flashcards").select("id").eq("user_id", userId).eq("suspended", false).or(`due_at.is.null,due_at.lte.${nowIso}`),
-    admin
-      .from("mistake_patterns")
-      .select("id, topic_id, category, description, confidence, status, evidence_event_ids, last_seen_at, topics(name)")
-      .eq("user_id", userId)
-      .in("status", ["tentative", "confirmed"])
-      .order("last_seen_at", { ascending: false })
-      .limit(10),
-    admin
-      .from("topic_mastery")
-      .select("topic_id, mastery_band, evidence_count, last_practiced_at, topics(name)")
-      .eq("user_id", userId)
-      .order("last_practiced_at", { ascending: false })
-      .limit(20),
-    admin.from("topics").select("id, name").order("name"),
-    admin
-      .from("learning_events")
-      .select("id, event_type, topic_id, observed_data, created_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(12),
-    admin.from("learning_events").select("created_at").eq("user_id", userId).gte("created_at", weekStart),
-  ]);
+  const [dueRes, mistakesRes, masteryRes, topicsRes, eventsRes, weekRes] = await withTimeout(
+    Promise.all([
+      admin.from("flashcards").select("id").eq("user_id", userId).eq("suspended", false).or(`due_at.is.null,due_at.lte.${nowIso}`),
+      admin
+        .from("mistake_patterns")
+        .select("id, topic_id, category, description, confidence, status, evidence_event_ids, last_seen_at, topics(name)")
+        .eq("user_id", userId)
+        .in("status", ["tentative", "confirmed"])
+        .order("last_seen_at", { ascending: false })
+        .limit(10),
+      admin
+        .from("topic_mastery")
+        .select("topic_id, mastery_band, evidence_count, last_practiced_at, topics(name)")
+        .eq("user_id", userId)
+        .order("last_practiced_at", { ascending: false })
+        .limit(20),
+      admin.from("topics").select("id, name").order("name"),
+      admin
+        .from("learning_events")
+        .select("id, event_type, topic_id, observed_data, created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(12),
+      admin.from("learning_events").select("created_at").eq("user_id", userId).gte("created_at", weekStart),
+    ]),
+    SNAPSHOT_TIMEOUT_MS,
+    "learner snapshot",
+  ).catch((error: unknown) => {
+    throw new LearnerSnapshotError("Dashboard data did not load in time.", "timeout", { cause: error });
+  });
+
+  const failed = [
+    { name: "flashcards", error: dueRes.error },
+    { name: "mistake_patterns", error: mistakesRes.error },
+    { name: "topic_mastery", error: masteryRes.error },
+    { name: "topics", error: topicsRes.error },
+    { name: "learning_events", error: eventsRes.error },
+    { name: "weekly_events", error: weekRes.error },
+  ].find((result) => result.error);
+  if (failed?.error) {
+    throw new LearnerSnapshotError(`Dashboard data query failed: ${failed.name}.`, failed.name, { cause: failed.error });
+  }
 
   const dueRows = (dueRes.data ?? []) as Row[];
   const mistakeRows = (mistakesRes.data ?? []) as Row[];
