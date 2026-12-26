@@ -60,6 +60,9 @@ const completionSchema = z.object({
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** Reasoning effort for models that think by default (sarvam-105b). "none" turns it off. */
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "max";
+
 export type ResponseFormat =
   | { type: "json_object" }
   | { type: "json_schema"; json_schema: { name: string; schema: Record<string, unknown>; strict?: boolean } };
@@ -74,6 +77,12 @@ export interface CompletionOptions {
   /** Override SARVAM_CHAT_MODEL for this call (playground model selector). */
   model?: string;
   responseFormat?: ResponseFormat;
+  /**
+   * sarvam-105b thinks by default (effort "low") and reasoning tokens count
+   * toward max_tokens, so a reply can come back with empty content and
+   * finish_reason "length". Pass "none" to turn reasoning off.
+   */
+  reasoningEffort?: ReasoningEffort;
 }
 
 /** Call the chat completions endpoint. Throws SarvamError on any failure. */
@@ -96,6 +105,7 @@ export async function createChatCompletion(options: CompletionOptions): Promise<
     if (options.temperature !== undefined) payload.temperature = options.temperature;
     if (options.maxTokens !== undefined) payload.max_tokens = options.maxTokens;
     if (options.responseFormat !== undefined) payload.response_format = options.responseFormat;
+    if (options.reasoningEffort !== undefined) payload.reasoning_effort = options.reasoningEffort;
 
     const response = await fetch(`${config.baseUrl}/v2/chat/completions`, {
       method: "POST",
@@ -209,6 +219,7 @@ export async function* streamChatCompletion(options: CompletionOptions): AsyncGe
   if (options.temperature !== undefined) payload.temperature = options.temperature;
   if (options.maxTokens !== undefined) payload.max_tokens = options.maxTokens;
   if (options.responseFormat !== undefined) payload.response_format = options.responseFormat;
+  if (options.reasoningEffort !== undefined) payload.reasoning_effort = options.reasoningEffort;
 
   const { response } = await sarvamStream({
     path: "/v2/chat/completions",

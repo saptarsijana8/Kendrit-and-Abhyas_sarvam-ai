@@ -58,6 +58,23 @@ describe("Sarvam Token Factory adapter", () => {
     expect(body.model).toBe("sarvam-105b");
     expect(body.temperature).toBe(0.4);
     expect(body.max_tokens).toBe(200);
+    expect(body.reasoning_effort).toBeUndefined();
+  });
+
+  it("sends reasoning_effort when asked, so sarvam-105b does not spend the budget thinking", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(okBody));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createChatCompletion({
+      messages: [{ role: "user", content: "hello" }],
+      reasoningEffort: "none",
+      maxTokens: 2048,
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBe("none");
+    expect(body.max_tokens).toBe(2048);
   });
 
   it("uses the configured model rather than a hard-coded one", async () => {

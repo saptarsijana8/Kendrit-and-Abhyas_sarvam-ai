@@ -158,7 +158,11 @@ export async function POST(request: Request) {
     completion = await createChatCompletion({
       messages: promptMessages,
       temperature: 0.4,
-      maxTokens: 1400,
+      // sarvam-105b thinks by default and reasoning tokens count toward
+      // max_tokens: without this the reply can arrive with empty content and
+      // finish_reason "length", which fails the JSON contract every time.
+      reasoningEffort: "none",
+      maxTokens: 2048,
       sessionAffinity: conversationId,
     });
   } catch (error) {
@@ -190,7 +194,8 @@ export async function POST(request: Request) {
           },
         ],
         temperature: 0.2,
-        maxTokens: 1400,
+        reasoningEffort: "none",
+        maxTokens: 2048,
         sessionAffinity: conversationId,
       });
       const secondValidation = validateTutorOutput(retry.content, mode as TutorMode);
