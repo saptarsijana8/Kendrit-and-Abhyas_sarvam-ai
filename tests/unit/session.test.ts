@@ -132,7 +132,7 @@ describe("getSession", () => {
   it("throws a retryable error (never anonymous) when the profile cannot be repaired", async () => {
     getUser.mockResolvedValue({ data: { user: USER }, error: null });
     profileMaybeSingle.mockResolvedValue({ data: null, error: null });
-    adminMaybeSingle.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied" } });
+    adminMaybeSingle.mockResolvedValue({ data: null, error: { code: "57014", message: "statement timeout" } });
 
     // Throwing shows the error boundary with Try again. Returning anonymous
     // would bounce the signed-in user between /login and /home forever.
@@ -180,6 +180,15 @@ describe("getSession", () => {
       digest: expect.stringContaining("NEXT_REDIRECT;replace;/setup"),
     });
     expect(logEvent).toHaveBeenCalledWith("auth.profile_schema_missing", { reason: "42703" });
+  });
+
+  it("sends the learner to /setup when the API role has no privilege on profiles (missing grants)", async () => {
+    getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    profileMaybeSingle.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for table profiles" } });
+
+    await expect(getSession()).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT;replace;/setup"),
+    });
   });
 
   it("sends the learner to /setup when the profiles table itself is missing", async () => {

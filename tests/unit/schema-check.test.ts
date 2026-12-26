@@ -26,6 +26,7 @@ describe("schema error classification", () => {
     expect(isMissingTableError({ code: "PGRST205" })).toBe(true);
     expect(isMissingColumnError({ code: "42703" })).toBe(true);
     expect(isMissingColumnError({ code: "PGRST204" })).toBe(true);
+    expect(isSchemaMissingError({ code: "42501" })).toBe(true);
     expect(isSchemaMissingError({ code: "57014" })).toBe(false);
     expect(isSchemaMissingError(null)).toBe(false);
   });
@@ -62,6 +63,31 @@ describe("checkDatabaseSchema", () => {
     const report = await checkDatabaseSchema(admin);
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual(["table document_chunks is missing — run migration 0006"]);
+  });
+
+  it("collapses permission-denied tables into one line that names migration 0009", async () => {
+    const admin = fakeAdmin(() => ({ error: { code: "42501", message: "permission denied for table" } }));
+
+    const report = await checkDatabaseSchema(admin);
+    expect(report.ok).toBe(false);
+    expect(report.problems).toEqual([
+      "The API roles have no privileges on the public tables (permission denied, 42501) — run migration 0009_api_role_grants.sql",
+    ]);
+  });
+
+  it("keeps a missing column next to the privilege problem", async () => {
+    const admin = fakeAdmin((table, columns) => {
+      if (table === "flashcards" && columns === "fsrs_revision") {
+        return { error: { code: "42703", message: "column flashcards.fsrs_revision does not exist" } };
+      }
+      return { error: { code: "42501", message: "permission denied for table" } };
+    });
+
+    const report = await checkDatabaseSchema(admin);
+    expect(report.problems).toContain("column flashcards.fsrs_revision is missing — run migration 0005");
+    expect(report.problems).toContain(
+      "The API roles have no privileges on the public tables (permission denied, 42501) — run migration 0009_api_role_grants.sql",
+    );
   });
 
   it("gives up with a clear message when the database never answers", async () => {

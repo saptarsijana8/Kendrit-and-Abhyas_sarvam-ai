@@ -55,6 +55,8 @@ export const SCHEMA_CHECK_TIMEOUT_MS = 5_000;
 /** Postgres / PostgREST codes for "no such table" and "no such column". */
 const MISSING_TABLE_CODES = new Set(["42P01", "PGRST205"]);
 const MISSING_COLUMN_CODES = new Set(["42703", "PGRST204"]);
+/** Postgres "insufficient_privilege": the API roles were never granted the table. */
+const PRIVILEGE_CODES = new Set(["42501"]);
 
 interface SupabaseError {
   code?: string | null;
@@ -68,9 +70,13 @@ export function isMissingColumnError(error: SupabaseError | null | undefined): b
   return MISSING_COLUMN_CODES.has(error?.code ?? "");
 }
 
-/** True for the errors that mean "a migration has not been applied". */
+export function isPrivilegeError(error: SupabaseError | null | undefined): boolean {
+  return PRIVILEGE_CODES.has(error?.code ?? "");
+}
+
+/** True for the errors that mean "the database is not set up yet" (a migration, or the grants in 0009). */
 export function isSchemaMissingError(error: SupabaseError | null | undefined): boolean {
-  return isMissingTableError(error) || isMissingColumnError(error);
+  return isMissingTableError(error) || isMissingColumnError(error) || isPrivilegeError(error);
 }
 
 /** One table: either an empty list (fine) or the problems found. */
@@ -80,6 +86,10 @@ async function checkOne(admin: SupabaseClient, item: RequiredTable): Promise<str
 
   if (isMissingTableError(error)) {
     return [`table ${item.table} is missing — run migration ${item.migration}`];
+  }
+
+  if (isPrivilegeError(error)) {
+    return [`table ${item.table} is not readable by the API role (permission denied, 42501) — run migration 0009`];
   }
 
   if (isMissingColumnError(error)) {
@@ -112,19 +122,34 @@ async function runCheck(admin: SupabaseClient): Promise<SchemaReport> {
     problems.push(problem);
   }
 
+  // A project created without Supabase's default grants fails on every table
+  // with 42501: one clear line is more useful than a list of 18. Other
+  // problems (a missing column, say) are still listed after it.
+  const PRIVILEGE_SUFFIX = " — run migration 0009";
+  const privilegeProblems = problems.filter((p) => p.endsWith(PRIVILEGE_SUFFIX));
+  const otherProblems = problems.filter((p) => !p.endsWith(PRIVILEGE_SUFFIX));
+
   // When a table is missing, its column problems say the same thing again.
   const missingTables = new Set(
-    problems
+    otherProblems
       .filter((p) => p.startsWith("table ") && p.includes(" is missing"))
       .map((p) => p.split(" ")[1] ?? ""),
   );
-  const kept = problems.filter((p) => {
+  const kept = otherProblems.filter((p) => {
     if (!p.startsWith("column ")) return true;
     const table = (p.split(" ")[1] ?? "").split(".")[0];
     return !missingTables.has(table ?? "");
   });
 
-  return { ok: kept.length === 0, problems: kept };
+  const report =
+    privilegeProblems.length > 0
+      ? [
+          "The API roles have no privileges on the public tables (permission denied, 42501) — run migration 0009_api_role_grants.sql",
+          ...kept,
+        ]
+      : kept;
+
+  return { ok: report.length === 0, problems: report };
 }
 
 export async function checkDatabaseSchema(admin: SupabaseClient): Promise<SchemaReport> {

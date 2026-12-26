@@ -8,7 +8,7 @@ export const metadata = { title: "Setup" };
 export const dynamic = "force-dynamic";
 
 const MIGRATION_STEP =
-  "Run the SQL files in supabase/migrations in order (0001 to 0008) in the Supabase SQL editor, then supabase/seed.sql.";
+  "Run the SQL files in supabase/migrations in order (0001 to 0009) in the Supabase SQL editor, then supabase/seed.sql.";
 
 /** Checks the database with the service-role client; never throws. */
 async function readDatabaseReport(): Promise<SchemaReport> {
@@ -69,7 +69,7 @@ export default async function SetupPage() {
         <StepList
           steps={[
             "Open your Supabase project → SQL Editor.",
-            "Run each file in supabase/migrations in order, 0001 to 0008, one file per run.",
+            "Run each file in supabase/migrations in order, 0001 to 0009, one file per run.",
             "Run supabase/seed.sql for demo content.",
             "Reload this page.",
           ]}

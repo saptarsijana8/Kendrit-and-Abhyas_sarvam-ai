@@ -71,7 +71,8 @@ kendrit-abhyas/
 │   │   ├── 0005_flashcard_review_concurrency.sql   compare-and-swap on every review
 │   │   ├── 0006_document_chunks.sql                persistent RAG store (pgvector, RLS)
 │   │   ├── 0007_flashcards_study_scanner_source.sql  source_type 'study_scanner'
-│   │   └── 0008_profile_creation_reliability.sql   signup trigger + profile backfill
+│   │   ├── 0008_profile_creation_reliability.sql   signup trigger + profile backfill
+│   │   └── 0009_api_role_grants.sql               table grants for new Supabase projects
 
 │   └── seed.sql                       clearly labelled demo content
 ├── scripts/bootstrap-admin.sql        manual first-admin step
@@ -158,7 +159,8 @@ full app, use a real Supabase project and Sarvam key as described below.
    6. `supabase/migrations/0006_document_chunks.sql` (needs the `vector` extension)
    7. `supabase/migrations/0007_flashcards_study_scanner_source.sql`
    8. `supabase/migrations/0008_profile_creation_reliability.sql`
-   9. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
+   9. `supabase/migrations/0009_api_role_grants.sql`
+   10. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
 3. In **Authentication → URL Configuration**, add `http://localhost:3000/auth/callback`
    (and the production equivalent) to the redirect URLs.
 4. Copy the three keys from **Project Settings → API** into `.env.local`:
@@ -281,7 +283,7 @@ database is dropped and recreated — never point it at production.
 Nothing in this list can be done from the build environment (no access to Supabase,
 Sarvam or Vercel there):
 
-1. Create the Supabase project; apply 0001–0008 in order and the seed; run `npm run test:db`
+1. Create the Supabase project; apply 0001–0009 in order and the seed; run `npm run test:db`
    against it.
 2. Add `SARVAM_API_KEY`; make one real tutor call and check the reply and latency.
 3. Promote the first admin (`scripts/bootstrap-admin.sql`).
