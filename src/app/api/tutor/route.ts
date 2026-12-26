@@ -163,10 +163,14 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof SarvamError) {
+      // Provider failures are logged here so they can be traced from the host's
+      // request logs; the browser only gets the short code below.
+      logEvent("tutor.provider_error", { kind: error.kind, status: error.status });
       if (error.kind === "not_configured") return fail("AI_NOT_CONFIGURED", 503);
       if (error.kind === "timeout") return fail("AI_TIMEOUT", 504);
       return fail("AI_UNAVAILABLE", 502, error.kind);
     }
+    logEvent("tutor.provider_error", { kind: "unknown" });
     return fail("AI_UNAVAILABLE", 502);
   }
 
@@ -203,6 +207,8 @@ export async function POST(request: Request) {
   if (!validation.ok) {
     logEvent("tutor.completion", {
       outcome: "invalid_response",
+      reason: validation.reason,
+      finish_reason: completion.finishReason,
       model: completion.model,
       mode,
       latency_ms: completion.latencyMs,
