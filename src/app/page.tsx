@@ -1,12 +1,20 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
-import { getSession, homePathFor } from "@/lib/auth/session";
+import { getSession, homePathFor, type Session } from "@/lib/auth/session";
 
 export default async function LandingPage() {
-  const session = await getSession();
-  if (session.status === "unconfigured") redirect("/setup");
-  if (session.status === "authenticated") redirect(homePathFor(session.profile.role));
+  let session: Session | null = null;
+  try {
+    session = await getSession();
+  } catch {
+    // Auth or the profile read failed (for example a missing migration): show
+    // the landing page instead of the error boundary, so the visitor can still
+    // reach /login or /auth/signout.
+    session = null;
+  }
+  if (session?.status === "unconfigured") redirect("/setup");
+  if (session?.status === "authenticated") redirect(homePathFor(session.profile.role));
 
   const features = [
     { icon: "ask" as const, title: "Ask", body: "A tutor that gives you a hint first, then explains once you have tried." },

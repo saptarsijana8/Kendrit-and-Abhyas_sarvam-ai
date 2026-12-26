@@ -42,6 +42,13 @@ export function ErrorState({
           {homeLabel}
         </Link>
       </div>
+      <p className="mt-5 text-sm text-slate">
+        Signed in and still stuck?{" "}
+        <Link href="/auth/signout" className="font-medium text-teal-ink underline underline-offset-2">
+          Sign out and start again
+        </Link>
+        .
+      </p>
     </main>
   );
 }
