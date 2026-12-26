@@ -243,11 +243,11 @@ language attribute. A Content-Security-Policy and an audit-log table are still o
 
 ## 7. Deployment security checklist
 
-1. Apply `supabase/migrations/0001`, `0002`, `0003` in order, then `supabase/seed.sql`
+1. Apply `supabase/migrations/0001` to `0007` in order, then `supabase/seed.sql`
    (demo content — replace before real learners).
 2. Run `npm run test:db` against the project's database (or a copy) and confirm all
    tests pass before going live.
-3. Set the four server variables in the hosting provider; never commit them.
+3. Set the server variables from `.env.example` in the hosting provider; never commit them.
 4. Verify the Supabase redirect URL list includes `<site>/auth/callback`.
 5. Create two student accounts and one teacher account; confirm from a second browser
    that one student cannot open the other's `/ask/<id>` or `/practice/<id>` URL.
