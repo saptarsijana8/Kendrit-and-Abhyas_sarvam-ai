@@ -114,7 +114,7 @@ kendrit-abhyas/
 
 ## 4. Requirements
 
-- Node.js 20.19+ (tested on 20.20.2), npm 10
+- Node.js 24+ (`ts-fsrs` 6 requires it; the app also builds and passes its tests on 20.20.2, with an npm engine warning), npm 10
 - A Supabase project (free tier is enough)
 - For the AI tutor: a Sarvam API key with Token Factory access
 - For the database tests: CPython 3.9–3.12 with `pgserver` installed (embedded
@@ -156,7 +156,7 @@ full app, use a real Supabase project and Sarvam key as described below.
    5. `supabase/migrations/0005_flashcard_review_concurrency.sql`
    6. `supabase/migrations/0006_document_chunks.sql` (needs the `vector` extension)
    7. `supabase/migrations/0007_flashcards_study_scanner_source.sql`
-   6. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
+   8. `supabase/seed.sql` — **demo content**, replace it with real curriculum later
 3. In **Authentication → URL Configuration**, add `http://localhost:3000/auth/callback`
    (and the production equivalent) to the redirect URLs.
 4. Copy the three keys from **Project Settings → API** into `.env.local`:
@@ -187,8 +187,8 @@ keeps working.
 | `SARVAM_API_KEY` | **server only** | optional; enables the tutor, the playground's real API mode and voice |
 | `SARVAM_BASE_URL` | server | default `https://api.sarvam.ai` |
 | `SARVAM_CHAT_MODEL` | server | default `sarvam-105b` |
-| `SARVAM_ENABLE_PLAYGROUND` | server | default `true`; `false` turns off the playground pages and `/api/sarvam/*` (the two speech routes stay on for ASK) |
-| `SARVAM_DAILY_BUDGET_INR` | server | local daily budget in ₹ (IST); empty = no daily ceiling |
+| `SARVAM_ENABLE_PLAYGROUND` | server | default `true`; `false` turns off the playground pages, `/study-scanner`, every `/api/sarvam/*` route (speech included) and the Speak / Listen buttons in ASK |
+| `SARVAM_DAILY_BUDGET_INR` | server | local daily budget in ₹ (IST); unset or empty = ₹20 (`DEFAULT_DAILY_BUDGET_INR`) |
 | `SARVAM_MAX_REQUEST_COST_INR` | server | a request estimated above this asks for confirmation; default `5` |
 | `DATABASE_URL` | tests only | a PostgreSQL the db tests may reset |
 
@@ -214,7 +214,7 @@ There is no public admin-registration route.
 | `npm run build` / `npm start` | production build / serve |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
-| `npm test` | 84 unit tests (no database, no network) |
+| `npm test` | 206 unit tests in 23 files (no database, no network; one bundle check skips until `npm run build` has run) |
 | `npm run test:db` | 80 database tests: RLS, authorization, atomic writes, review concurrency, rate limiter, Study Scanner cards (0007), pgvector ownership (0006) |
 | `npm run verify` | typecheck → lint → unit tests → production build |
 
@@ -279,7 +279,7 @@ database is dropped and recreated — never point it at production.
 Nothing in this list can be done from the build environment (no access to Supabase,
 Sarvam or Vercel there):
 
-1. Create the Supabase project; apply 0001–0003 and the seed; run `npm run test:db`
+1. Create the Supabase project; apply 0001–0007 in order and the seed; run `npm run test:db`
    against it.
 2. Add `SARVAM_API_KEY`; make one real tutor call and check the reply and latency.
 3. Promote the first admin (`scripts/bootstrap-admin.sql`).
@@ -309,10 +309,10 @@ For the playground specifically:
 
 - `tsc --noEmit` — clean
 - `eslint .` — clean
-- `npm test` — 84 unit tests (FSRS, mastery, mistakes, recommendations, tutor
+- `npm test` — 206 unit tests (FSRS, mastery, mistakes, recommendations, tutor
   contract, Sarvam adapter with mocked fetch: 401 / empty / timeout / network,
   validation, i18n, join codes, safe redirects, due-date parsing)
-- `npm run test:db` — 70 database tests against PostgreSQL 16 (cross-user isolation,
+- `npm run test:db` — 80 database tests against PostgreSQL 16 (cross-user isolation,
   role escalation, answer-key protection, message role rules, RLS recursion, teacher
   RPC scoping, join-code flow, rate-limit concurrency, storage policies, anon access,
   the two atomic write functions with forced-failure rollback tests, and the
@@ -330,10 +330,10 @@ For the playground specifically:
 - Budget guard over HTTP: a 10-page advanced Extract returns `428 CONFIRMATION_REQUIRED`
   (₹25 estimate) and proceeds once confirmed
 - Unit tests for the new adapters, pricing, budget guard, chunking/retrieval and
-  schemas: 41 tests (stubbed `fetch`) — total 137 with the existing suite
+  schemas: 41 tests (stubbed `fetch`)
 - Phase 1 (credit protection + demos): pre-request estimate route, `/playground/voice-classroom`,
-  `/playground/multilingual`, ₹20 default daily budget; 158 unit tests pass (21 new: estimate,
-  both flows with mocked Sarvam, audio duration, budget edge cases)
+  `/playground/multilingual`, ₹20 default daily budget; 21 new tests (estimate, both flows with
+  mocked Sarvam, audio duration, budget edge cases)
 - `npm run test:live` — 9 live API tests passed (Token Factory chat / streaming / JSON schema,
   Mayura, language ID, EmbeddingGemma 2, Prism, Bulbul → Saaras round trip, Document AI Parse);
   about ₹2.5 of estimated spend for the whole verification
