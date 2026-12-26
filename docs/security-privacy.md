@@ -243,7 +243,7 @@ language attribute. A Content-Security-Policy and an audit-log table are still o
 
 ## 7. Deployment security checklist
 
-1. Apply `supabase/migrations/0001` to `0007` in order, then `supabase/seed.sql`
+1. Apply `supabase/migrations/0001` to `0008` in order, then `supabase/seed.sql`
    (demo content — replace before real learners).
 2. Run `npm run test:db` against the project's database (or a copy) and confirm all
    tests pass before going live.

@@ -168,6 +168,29 @@ describe("getSession", () => {
     expect(logEvent).toHaveBeenCalledWith("auth.profile_repair_failed", { reason: "unreachable" });
   });
 
+  it("sends the learner to /setup when the profiles table is missing a column (migration not applied)", async () => {
+    getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    profileMaybeSingle.mockResolvedValue({
+      data: null,
+      error: { code: "42703", message: "column profiles.daily_intention does not exist" },
+    });
+
+    // A missing migration is not a transient failure: /setup names what is missing.
+    await expect(getSession()).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT;replace;/setup"),
+    });
+    expect(logEvent).toHaveBeenCalledWith("auth.profile_schema_missing", { reason: "42703" });
+  });
+
+  it("sends the learner to /setup when the profiles table itself is missing", async () => {
+    getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    profileMaybeSingle.mockResolvedValue({ data: null, error: { code: "PGRST205", message: "Could not find the table" } });
+
+    await expect(getSession()).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT;replace;/setup"),
+    });
+  });
+
   it("gives up on a hung Auth request instead of waiting forever", async () => {
     vi.useFakeTimers();
     getUser.mockReturnValue(new Promise(() => {}));

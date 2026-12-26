@@ -150,7 +150,7 @@ environment), end-to-end browser flows with real accounts, load test, audit log.
 
 ## Remaining work, in priority order
 
-1. Create the Supabase project, apply 0001–0007 in order + seed, run `npm run test:db` against
+1. Create the Supabase project, apply 0001–0008 in order + seed, run `npm run test:db` against
    it, create the first admin (README §6).
 2. Add `SARVAM_API_KEY` and make one real tutor call; check latency and token usage.
 3. Sign up two students and one teacher and walk the flows once on a phone.

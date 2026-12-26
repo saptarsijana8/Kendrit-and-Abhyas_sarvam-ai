@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getSupabasePublicEnv } from "@/lib/env";
 import { logEvent } from "@/lib/log";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { isSchemaMissingError } from "@/lib/supabase/schema-check";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { withTimeout } from "@/lib/utils/with-timeout";
 import type { DailyIntention, LanguageCode, AppRole } from "@/lib/types";
@@ -79,7 +80,7 @@ export function isAuthUnreachable(error: { name?: string; status?: number } | nu
 async function repairMissingProfile(user: {
   id: string;
   user_metadata?: Record<string, unknown> | null;
-}): Promise<Profile | null> {
+}): Promise<Profile | "schema_missing" | null> {
   let admin;
   try {
     admin = createSupabaseAdminClient();
@@ -101,6 +102,9 @@ async function repairMissingProfile(user: {
       "profiles.repair.upsert",
     );
     if (insertError) {
+      // A migration has not been applied: the caller sends the learner to /setup,
+      // which lists what is missing.
+      if (isSchemaMissingError(insertError)) return "schema_missing";
       logEvent("auth.profile_repair_failed", { reason: insertError.code ?? "unknown" });
       return null;
     }
@@ -110,8 +114,13 @@ async function repairMissingProfile(user: {
       PROFILE_TIMEOUT_MS,
       "profiles.repair.read",
     );
-    if (readError || !profile) {
-      logEvent("auth.profile_repair_unreadable", { reason: readError?.code ?? "unknown" });
+    if (readError) {
+      if (isSchemaMissingError(readError)) return "schema_missing";
+      logEvent("auth.profile_repair_unreadable", { reason: readError.code ?? "unknown" });
+      return null;
+    }
+    if (!profile) {
+      logEvent("auth.profile_repair_unreadable", { reason: "unknown" });
       return null;
     }
     logEvent("auth.profile_repaired");
@@ -155,21 +164,37 @@ export const getSession = cache(async (): Promise<Session> => {
   if (!user) return { status: "anonymous" };
 
   let profile: Profile | null;
+  let profileError: { code?: string | null } | null = null;
   try {
     const { data, error } = await withTimeout(
       supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).maybeSingle(),
       PROFILE_TIMEOUT_MS,
       "profiles.select",
     );
-    if (error) throw new SessionUnavailableError("Profile lookup failed.");
+    if (error) profileError = error;
     profile = (data as Profile | null) ?? null;
   } catch (error) {
-    if (error instanceof SessionUnavailableError) throw error;
     throw new SessionUnavailableError("Profile lookup failed.", { cause: error });
   }
 
+  // The database is behind its migrations (missing table or column): /setup
+  // names what is missing instead of showing a dead-end retry screen.
+  // redirect() throws, so it is called outside the try above.
+  if (profileError) {
+    if (isSchemaMissingError(profileError)) {
+      logEvent("auth.profile_schema_missing", { reason: profileError.code ?? "unknown" });
+      redirect("/setup");
+    }
+    throw new SessionUnavailableError("Profile lookup failed.");
+  }
+
   if (!profile) {
-    profile = await repairMissingProfile(user);
+    const repaired = await repairMissingProfile(user);
+    if (repaired === "schema_missing") {
+      logEvent("auth.profile_schema_missing", { reason: "repair" });
+      redirect("/setup");
+    }
+    profile = repaired;
     // The user IS signed in, so never report them as signed out: that would
     // bounce them between /login and /home forever. Throw instead, so the
     // route error boundary shows a retry screen.

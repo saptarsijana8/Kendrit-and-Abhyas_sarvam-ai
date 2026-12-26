@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  checkDatabaseSchema,
+  isMissingColumnError,
+  isMissingTableError,
+  isSchemaMissingError,
+} from "@/lib/supabase/schema-check";
+
+type Result = { error: { code: string; message?: string } | null };
+
+/** Minimal PostgREST stand-in: records each probe and answers from `handler`. */
+function fakeAdmin(handler: (table: string, columns: string) => Result): SupabaseClient {
+  return {
+    from: (table: string) => ({
+      select: (columns: string) => ({
+        limit: () => Promise.resolve(handler(table, columns)),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("schema error classification", () => {
+  it("recognises missing tables and columns from Postgres and PostgREST", () => {
+    expect(isMissingTableError({ code: "42P01" })).toBe(true);
+    expect(isMissingTableError({ code: "PGRST205" })).toBe(true);
+    expect(isMissingColumnError({ code: "42703" })).toBe(true);
+    expect(isMissingColumnError({ code: "PGRST204" })).toBe(true);
+    expect(isSchemaMissingError({ code: "57014" })).toBe(false);
+    expect(isSchemaMissingError(null)).toBe(false);
+  });
+});
+
+describe("checkDatabaseSchema", () => {
+  it("reports ok when every table and column reads", async () => {
+    const report = await checkDatabaseSchema(fakeAdmin(() => ({ error: null })));
+    expect(report).toEqual({ ok: true, problems: [] });
+  });
+
+  it("names the missing profile column and its migration", async () => {
+    const admin = fakeAdmin((table, columns) => {
+      if (table !== "profiles") return { error: null };
+      if (columns.includes("daily_intention") && columns === "daily_intention") {
+        return { error: { code: "42703", message: "column profiles.daily_intention does not exist" } };
+      }
+      if (columns.includes("daily_intention")) {
+        return { error: { code: "42703", message: "column profiles.daily_intention does not exist" } };
+      }
+      return { error: null };
+    });
+
+    const report = await checkDatabaseSchema(admin);
+    expect(report.ok).toBe(false);
+    expect(report.problems).toContain("column profiles.daily_intention is missing — run migration 0002");
+  });
+
+  it("names a missing table once, with the migration that creates it", async () => {
+    const admin = fakeAdmin((table) =>
+      table === "document_chunks" ? { error: { code: "PGRST205", message: "Could not find the table" } } : { error: null },
+    );
+
+    const report = await checkDatabaseSchema(admin);
+    expect(report.ok).toBe(false);
+    expect(report.problems).toEqual(["table document_chunks is missing — run migration 0006"]);
+  });
+
+  it("reports a non-schema error without calling it a missing migration", async () => {
+    const admin = fakeAdmin((table) =>
+      table === "topics" ? { error: { code: "57014", message: "statement timeout" } } : { error: null },
+    );
+
+    const report = await checkDatabaseSchema(admin);
+    expect(report.ok).toBe(false);
+    expect(report.problems).toEqual(["table topics could not be read (57014)"]);
+  });
+});
