@@ -12,7 +12,18 @@ const AUTH_HANG_MS = Number(process.env.MOCK_AUTH_HANG_MS ?? 0);
 const users = new Map(); // email -> user
 const usersById = new Map();
 const profiles = new Map(); // id -> profile row
+const tables = new Map(); // table name -> rows (for every non-profile table)
 const counts = new Map();
+
+function tableRows(name) {
+  if (!tables.has(name)) tables.set(name, []);
+  return tables.get(name);
+}
+
+tableRows("topics").push(
+  { id: "11111111-1111-4111-8111-111111111111", name: "Fractions", description: "Parts of a whole" },
+  { id: "22222222-2222-4222-8222-222222222222", name: "Photosynthesis", description: "How plants make food" },
+);
 
 function b64url(obj) {
   return Buffer.from(JSON.stringify(obj)).toString("base64url");
@@ -163,6 +174,13 @@ const server = http.createServer(async (req, res) => {
   if (path === "/auth/v1/logout" && req.method === "POST") return json(204);
 
   // ---------------- PostgREST ----------------
+  if (path.startsWith("/rest/v1/rpc/")) {
+    const fn = path.slice("/rest/v1/rpc/".length);
+    await readBody(req);
+    if (fn === "consume_rate_limit") return json(200, true);
+    if (fn === "record_card_review") return json(200, { status: "ok" });
+    return json(200, null);
+  }
   if (path.startsWith("/rest/v1/")) {
     const table = path.slice("/rest/v1/".length);
     const accept = String(req.headers.accept ?? "");
@@ -175,23 +193,45 @@ const server = http.createServer(async (req, res) => {
       return json(200, rows);
     };
 
+    const matchesFilters = (row) => {
+      for (const [key, value] of url.searchParams) {
+        if (["select", "order", "limit", "offset", "columns", "or", "on_conflict"].includes(key)) continue;
+        if (value.startsWith("eq.") && String(row[key] ?? "") !== value.slice(3)) return false;
+        if (value.startsWith("neq.") && String(row[key] ?? "") === value.slice(4)) return false;
+        if (value.startsWith("gte.") && String(row[key] ?? "") < value.slice(4)) return false;
+        if (value.startsWith("lte.") && String(row[key] ?? "") > value.slice(4)) return false;
+        if (value.startsWith("in.(")) {
+          const list = value.slice(4, -1).split(",").map((v) => v.replace(/^"|"$/g, ""));
+          if (!list.includes(String(row[key] ?? ""))) return false;
+        }
+      }
+      return true;
+    };
+
+    const selectRows = (name) => {
+      if (name === "profiles") {
+        const idFilter = url.searchParams.get("id") ?? "";
+        const id = idFilter.startsWith("eq.") ? idFilter.slice(3) : null;
+        const row = id ? profiles.get(id) : null;
+        return row ? [row] : [];
+      }
+      let rows = tableRows(name).filter(matchesFilters);
+      const order = url.searchParams.get("order");
+      if (order) {
+        const [col, dir] = order.split(".");
+        rows = rows.slice().sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? "")));
+        if (dir === "desc") rows.reverse();
+      }
+      const limit = Number(url.searchParams.get("limit") ?? 0);
+      if (limit > 0) rows = rows.slice(0, limit);
+      return rows;
+    };
+
     if (req.method === "GET") {
       if (FAIL_TABLES.includes(table)) {
         return json(500, { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null });
       }
-      if (table === "profiles") {
-        const idFilter = url.searchParams.get("id") ?? "";
-        const id = idFilter.startsWith("eq.") ? idFilter.slice(3) : null;
-        const row = id ? profiles.get(id) : null;
-        return respondRows(row ? [row] : []);
-      }
-      if (table === "topics") {
-        return respondRows([
-          { id: "11111111-1111-4111-8111-111111111111", name: "Fractions" },
-          { id: "22222222-2222-4222-8222-222222222222", name: "Photosynthesis" },
-        ]);
-      }
-      return respondRows([]);
+      return respondRows(selectRows(table));
     }
 
     if (req.method === "POST") {
@@ -214,19 +254,42 @@ const server = http.createServer(async (req, res) => {
         }
         return json(201, null);
       }
-      return json(201, rows);
+      const list = rows == null ? [] : Array.isArray(rows) ? rows : [rows];
+      const now = new Date().toISOString();
+      const inserted = list.map((row) => {
+        const next = { id: crypto.randomUUID(), created_at: now, updated_at: now, ...row };
+        if (!next.created_at) next.created_at = now;
+        if (!next.updated_at) next.updated_at = now;
+        tableRows(table).push(next);
+        return next;
+      });
+      if (wantObject) return respondRows(inserted.slice(0, 1));
+      return json(201, inserted);
     }
     if (req.method === "PATCH") {
       const raw = await readBody(req);
       const patch = raw ? JSON.parse(raw) : {};
       const idFilter = url.searchParams.get("id") ?? "";
       const id = idFilter.startsWith("eq.") ? idFilter.slice(3) : null;
-      if (table === "profiles" && id && profiles.has(id)) {
-        profiles.set(id, { ...profiles.get(id), ...patch });
+      if (table === "profiles") {
+        if (id && profiles.has(id)) profiles.set(id, { ...profiles.get(id), ...patch, updated_at: new Date().toISOString() });
+        return json(204);
+      }
+      const updated = [];
+      for (const row of selectRows(table)) {
+        Object.assign(row, patch, { updated_at: new Date().toISOString() });
+        updated.push(row);
+      }
+      if (wantObject) return respondRows(updated.slice(0, 1));
+      return json(204);
+    }
+    if (req.method === "DELETE") {
+      if (table !== "profiles") {
+        const keep = tableRows(table).filter((row) => !matchesFilters(row));
+        tables.set(table, keep);
       }
       return json(204);
     }
-    if (req.method === "DELETE") return json(204);
   }
 
   return json(404, { msg: `mock: no route for ${key}` });

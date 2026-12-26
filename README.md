@@ -133,6 +133,18 @@ npm run dev                     # http://localhost:3000
 Without Supabase env vars the app shows `/setup` with the steps below; nothing is
 faked.
 
+### 5.0 Quick local demo (no keys needed)
+
+```bash
+npm install
+npm run local                   # http://localhost:3000
+```
+
+This starts an in-memory test database and the app with the right local values.
+Saved data lives only in memory and disappears on restart. There is no AI tutor
+in this mode (no Sarvam key). It is for clicking through the pages. For the
+full app, use a real Supabase project and Sarvam key as described below.
+
 ### 5.1 Set up Supabase
 
 1. Create a project at supabase.com.
