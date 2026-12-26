@@ -4,8 +4,13 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { homePathFor } from "@/lib/auth/session";
 import { getAppUrl } from "@/lib/env";
+import { logEvent } from "@/lib/log";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { withTimeout } from "@/lib/utils/with-timeout";
 import { firstIssue, resetPasswordSchema, signInSchema, signUpSchema } from "@/lib/validation/schemas";
+
+/** A signup that has not answered in this long is reported as an error the learner can retry. */
+const SIGNUP_TIMEOUT_MS = 15_000;
 
 export interface AuthState {
   error?: string;
@@ -43,14 +48,26 @@ export async function signUpAction(_prev: AuthState, formData: FormData): Promis
   const supabase = await createSupabaseServerClient();
   const origin = await resolveAppUrl();
 
-  const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: {
-      data: { display_name: parsed.data.displayName },
-      emailRedirectTo: `${origin}/auth/callback`,
-    },
-  });
+  let result;
+  try {
+    result = await withTimeout(
+      supabase.auth.signUp({
+        email: parsed.data.email,
+        password: parsed.data.password,
+        options: {
+          data: { display_name: parsed.data.displayName },
+          emailRedirectTo: `${origin}/auth/callback`,
+        },
+      }),
+      SIGNUP_TIMEOUT_MS,
+      "auth.signUp",
+    );
+  } catch {
+    // Never leave the form on "Creating your account…" with no answer.
+    logEvent("auth.signup_timeout");
+    return { error: "The sign-up service is taking too long to answer. Please try again in a moment." };
+  }
+  const { data, error } = result;
 
   if (error) return { error: error.message };
 
@@ -59,6 +76,8 @@ export async function signUpAction(_prev: AuthState, formData: FormData): Promis
     return { notice: "check_email" };
   }
 
+  // The profile row is created by the on_auth_user_created trigger inside the
+  // same transaction as signup, so no extra query is needed here.
   redirect("/home");
 }
 

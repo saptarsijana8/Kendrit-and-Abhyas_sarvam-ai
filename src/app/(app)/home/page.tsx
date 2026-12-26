@@ -1,34 +1,32 @@
-import Link from "next/link";
+import { Suspense } from "react";
+import {
+  ContinueSection,
+  loadDashboardSnapshot,
+  NextStepSection,
+  ReviewReadySection,
+  WeeklySection,
+} from "@/app/(app)/home/dashboard-sections";
 import { DailyIntentionPicker } from "@/components/student/daily-intention";
 import { FocusTimer } from "@/components/student/focus-timer";
-import { NextStepCard } from "@/components/student/next-step-card";
 import { OnboardingCard } from "@/components/student/onboarding-card";
-import { WeeklyRhythm } from "@/components/student/weekly-rhythm";
 import { Card, CardHint, CardTitle } from "@/components/ui/card";
-import { DataUnavailable } from "@/components/ui/data-unavailable";
-import { Icon } from "@/components/ui/icon";
+import { CardSkeleton } from "@/components/ui/page-skeleton";
 import { requireSession } from "@/lib/auth/session";
 import { translatorFor } from "@/lib/i18n/dictionary";
-import { loadLearnerSnapshot } from "@/lib/learning/learner-context";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { dailyNote, greetingKey } from "@/lib/utils/greeting";
 
 export const metadata = { title: "Home" };
 
 export default async function HomePage() {
+  // The session is already resolved by the layout and shared with this page
+  // (React `cache()`), so this costs nothing extra.
   const session = await requireSession();
   const { profile } = session;
   const t = translatorFor(profile.preferred_language);
 
-  let admin;
-  try {
-    admin = createSupabaseAdminClient();
-  } catch {
-    return <DataUnavailable what="Your dashboard" />;
-  }
-
-  const snapshot = await loadLearnerSnapshot(admin, session.userId);
-  const lastTopic = snapshot.mastery.find((m) => m.evidenceCount > 0) ?? null;
+  // Kick the dashboard data off now, but do not wait for it: the shell below
+  // renders immediately and each card streams in when its data arrives.
+  const snapshot = loadDashboardSnapshot(session.userId);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -47,57 +45,23 @@ export default async function HomePage() {
         <span className="ml-2 text-xs text-[#8a5a3c]/70">— A note for today</span>
       </p>
 
-      <NextStepCard recommendation={snapshot.recommendation} title={t("next_step_title")} />
+      <Suspense fallback={<CardSkeleton tall />}>
+        <NextStepSection snapshot={snapshot} title={t("next_step_title")} />
+      </Suspense>
 
       <div className="grid gap-6 sm:grid-cols-2">
-        <Card>
-          <CardTitle>{t("continue_title")}</CardTitle>
-          {lastTopic ? (
-            <>
-              <p className="mt-3 text-lg font-medium text-ink">{lastTopic.topicName}</p>
-              <CardHint className="mt-1">
-                {lastTopic.evidenceCount} practice answer{lastTopic.evidenceCount === 1 ? "" : "s"} so far.
-              </CardHint>
-              <Link
-                href={`/practice?topic=${lastTopic.topicId}`}
-                className="mt-5 inline-flex items-center gap-2 rounded-full bg-teal-soft px-4 py-2 text-sm font-medium text-teal-ink"
-              >
-                Pick up where you left off
-                <Icon name="arrow" width={15} height={15} />
-              </Link>
-            </>
-          ) : (
-            <CardHint className="mt-3">{t("continue_empty")}</CardHint>
-          )}
-        </Card>
-
-        <Card>
-          <CardTitle>{t("review_ready")}</CardTitle>
-          <p className="mt-3 text-lg font-medium text-ink">
-            {snapshot.dueCardCount === 0
-              ? "Nothing due right now"
-              : snapshot.dueCardCount === 1
-                ? "One card is ready"
-                : `${snapshot.dueCardCount} cards are ready`}
-          </p>
-          <CardHint className="mt-1">A short review keeps things from slipping away.</CardHint>
-          <Link
-            href="/recall"
-            className="mt-5 inline-flex items-center gap-2 rounded-full bg-teal-soft px-4 py-2 text-sm font-medium text-teal-ink"
-          >
-            Open Recall
-            <Icon name="arrow" width={15} height={15} />
-          </Link>
-        </Card>
+        <Suspense fallback={<CardSkeleton />}>
+          <ContinueSection snapshot={snapshot} title={t("continue_title")} emptyLabel={t("continue_empty")} />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <ReviewReadySection snapshot={snapshot} title={t("review_ready")} />
+        </Suspense>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-        <Card>
-          <CardTitle>{t("weekly_title")}</CardTitle>
-          <div className="mt-4">
-            <WeeklyRhythm days={snapshot.weekly} emptyLabel={t("weekly_empty")} />
-          </div>
-        </Card>
+        <Suspense fallback={<CardSkeleton />}>
+          <WeeklySection snapshot={snapshot} title={t("weekly_title")} emptyLabel={t("weekly_empty")} />
+        </Suspense>
 
         <Card>
           <CardTitle>{t("intention_title")}</CardTitle>

@@ -16,3 +16,15 @@ export function PageSkeleton({ blocks = 3 }: { blocks?: number }) {
     </div>
   );
 }
+
+/** Placeholder for one dashboard card whose data is still loading. */
+export function CardSkeleton({ tall = false }: { tall?: boolean }) {
+  return (
+    <div aria-busy="true" aria-live="polite" className="rounded-4xl border border-line bg-surface p-7">
+      <span className="sr-only">Loading…</span>
+      <div className="h-4 w-24 animate-pulse rounded-full bg-line/60" />
+      <div className="mt-4 h-6 w-2/3 animate-pulse rounded-full bg-line/60" />
+      {tall ? <div className="mt-4 h-10 w-40 animate-pulse rounded-full bg-line/50" /> : null}
+    </div>
+  );
+}
