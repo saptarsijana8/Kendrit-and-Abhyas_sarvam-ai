@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withTimeout } from "@/lib/utils/with-timeout";
 
 /**
  * Readiness check for the database schema the app needs.
@@ -48,6 +49,9 @@ const REQUIRED: readonly RequiredTable[] = [
   { table: "document_chunks", columns: ["id"], migration: "0006" },
 ];
 
+/** The whole check must answer within this budget, or the caller is told it timed out. */
+export const SCHEMA_CHECK_TIMEOUT_MS = 5_000;
+
 /** Postgres / PostgREST codes for "no such table" and "no such column". */
 const MISSING_TABLE_CODES = new Set(["42P01", "PGRST205"]);
 const MISSING_COLUMN_CODES = new Set(["42703", "PGRST204"]);
@@ -69,40 +73,64 @@ export function isSchemaMissingError(error: SupabaseError | null | undefined): b
   return isMissingTableError(error) || isMissingColumnError(error);
 }
 
-export async function checkDatabaseSchema(admin: SupabaseClient): Promise<SchemaReport> {
-  const problems: string[] = [];
-  const reportedTables = new Set<string>();
+/** One table: either an empty list (fine) or the problems found. */
+async function checkOne(admin: SupabaseClient, item: RequiredTable): Promise<string[]> {
+  const { error } = await admin.from(item.table).select(item.columns.join(",")).limit(1);
+  if (!error) return [];
 
-  for (const item of REQUIRED) {
-    if (reportedTables.has(item.table)) continue;
-
-    const { error } = await admin.from(item.table).select(item.columns.join(",")).limit(1);
-    if (!error) continue;
-
-    if (isMissingTableError(error)) {
-      problems.push(`table ${item.table} is missing — run migration ${item.migration}`);
-      reportedTables.add(item.table);
-      continue;
-    }
-
-    if (isMissingColumnError(error)) {
-      for (const column of item.columns) {
-        const { error: columnError } = await admin.from(item.table).select(column).limit(1);
-        if (!columnError) continue;
-        if (isMissingTableError(columnError)) {
-          problems.push(`table ${item.table} is missing — run migration ${item.migration}`);
-          reportedTables.add(item.table);
-          break;
-        }
-        if (isMissingColumnError(columnError)) {
-          problems.push(`column ${item.table}.${column} is missing — run migration ${item.migration}`);
-        }
-      }
-      continue;
-    }
-
-    problems.push(`table ${item.table} could not be read (${error.code ?? "unknown error"})`);
+  if (isMissingTableError(error)) {
+    return [`table ${item.table} is missing — run migration ${item.migration}`];
   }
 
-  return { ok: problems.length === 0, problems };
+  if (isMissingColumnError(error)) {
+    const problems: string[] = [];
+    for (const column of item.columns) {
+      const { error: columnError } = await admin.from(item.table).select(column).limit(1);
+      if (!columnError) continue;
+      if (isMissingTableError(columnError)) {
+        return [`table ${item.table} is missing — run migration ${item.migration}`];
+      }
+      if (isMissingColumnError(columnError)) {
+        problems.push(`column ${item.table}.${column} is missing — run migration ${item.migration}`);
+      }
+    }
+    return problems.length > 0 ? problems : [`table ${item.table} could not be read (${error.code ?? "unknown error"})`];
+  }
+
+  return [`table ${item.table} could not be read (${error.code ?? "unknown error"})`];
+}
+
+async function runCheck(admin: SupabaseClient): Promise<SchemaReport> {
+  // Probed in parallel: one round trip per table, not one after another.
+  const results = await Promise.all(REQUIRED.map((item) => checkOne(admin, item)));
+
+  const seen = new Set<string>();
+  const problems: string[] = [];
+  for (const problem of results.flat()) {
+    if (seen.has(problem)) continue;
+    seen.add(problem);
+    problems.push(problem);
+  }
+
+  // When a table is missing, its column problems say the same thing again.
+  const missingTables = new Set(
+    problems
+      .filter((p) => p.startsWith("table ") && p.includes(" is missing"))
+      .map((p) => p.split(" ")[1] ?? ""),
+  );
+  const kept = problems.filter((p) => {
+    if (!p.startsWith("column ")) return true;
+    const table = (p.split(" ")[1] ?? "").split(".")[0];
+    return !missingTables.has(table ?? "");
+  });
+
+  return { ok: kept.length === 0, problems: kept };
+}
+
+export async function checkDatabaseSchema(admin: SupabaseClient): Promise<SchemaReport> {
+  try {
+    return await withTimeout(runCheck(admin), SCHEMA_CHECK_TIMEOUT_MS, "schema.check");
+  } catch {
+    return { ok: false, problems: ["The database did not answer in time — check that the Supabase project is running."] };
+  }
 }

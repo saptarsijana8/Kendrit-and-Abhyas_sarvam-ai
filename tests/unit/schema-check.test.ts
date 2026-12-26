@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   checkDatabaseSchema,
@@ -62,6 +62,22 @@ describe("checkDatabaseSchema", () => {
     const report = await checkDatabaseSchema(admin);
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual(["table document_chunks is missing — run migration 0006"]);
+  });
+
+  it("gives up with a clear message when the database never answers", async () => {
+    vi.useFakeTimers();
+    const admin = {
+      from: () => ({ select: () => ({ limit: () => new Promise(() => {}) }) }),
+    } as unknown as SupabaseClient;
+
+    const pending = checkDatabaseSchema(admin);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      problems: ["The database did not answer in time — check that the Supabase project is running."],
+    });
+    vi.useRealTimers();
   });
 
   it("reports a non-schema error without calling it a missing migration", async () => {
