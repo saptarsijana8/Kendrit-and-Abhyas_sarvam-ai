@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signOutAction } from "@/app/auth/actions";
 import { BottomNav, MobileHeader, SidebarNav, type NavItem } from "@/components/navigation/app-nav";
+import { Icon } from "@/components/ui/icon";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { isTeacher, requireSession } from "@/lib/auth/session";
 import { translatorFor } from "@/lib/i18n/dictionary";
@@ -22,18 +23,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     items.push({ href: "/teacher", label: t("nav_teacher"), icon: "teacher" });
   }
 
+  const displayName = session.profile.display_name.trim() || "Learner";
+  const initial = displayName.charAt(0).toUpperCase();
+
   const footer = (
-    <div className="space-y-3 px-2">
+    <div className="space-y-1 border-t border-line px-2 pt-4">
       <Link
         href="/playground"
         prefetch={false}
-        className="block rounded-2xl px-3 py-2 text-sm text-slate transition-colors hover:bg-surface hover:text-ink"
+        className="flex items-center gap-4 rounded-2xl px-3 py-2.5 text-sm text-slate transition-colors hover:bg-surface/70 hover:text-ink"
       >
-        Sarvam Playground
+        <Icon name="spark" width={20} height={20} className="shrink-0 text-slate/80" />
+        <span className="truncate">Sarvam Playground</span>
       </Link>
-      <p className="truncate text-sm font-medium text-ink">{session.profile.display_name}</p>
+
+      <div className="flex items-center gap-1 px-3 py-2">
+        <span
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-soft text-xs font-semibold text-teal-ink"
+          aria-hidden="true"
+        >
+          {initial}
+        </span>
+        <span className="truncate text-sm font-medium text-ink">{displayName}</span>
+      </div>
+
       <form action={signOutAction}>
-        <SubmitButton variant="ghost" size="sm" className="w-full justify-start px-3">
+        <SubmitButton variant="ghost" size="sm" className="w-full justify-start gap-4 px-3">
+          <Icon name="signout" width={20} height={20} className="shrink-0 text-slate/80" />
           {t("sign_out")}
         </SubmitButton>
       </form>

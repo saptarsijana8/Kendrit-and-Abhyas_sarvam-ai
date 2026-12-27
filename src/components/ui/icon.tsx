@@ -15,7 +15,8 @@ export type IconName =
   | "check"
   | "arrow"
   | "flame"
-  | "menu";
+  | "menu"
+  | "signout";
 
 const PATHS: Record<IconName, string> = {
   home: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z",
@@ -33,6 +34,7 @@ const PATHS: Record<IconName, string> = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   flame: "M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1 .4-2 1-2.8C9.4 9.6 11 6 12 3z",
   menu: "M4 7h16M4 12h16M4 17h16",
+  signout: "M14 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h8",
 };
 
 export function Icon({ name, className, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
